@@ -1,0 +1,31 @@
+# Ground truth comes from the incidents injected in warehouse.py.
+- id: card-outage-revenue
+  request: {question: "Revenue dropped, what happened?", metric: revenue, anomaly_date: 2026-10-14}
+  expect: {status: completed, root_cause: {region: EMEA, payment_method: card}}
+- id: card-outage-orders
+  request: {question: "Orders look low", metric: orders, anomaly_date: 2026-10-14}
+  expect: {status: completed, root_cause: {region: EMEA, payment_method: card}}
+- id: card-outage-free-text
+  request: {question: "Why did sales look weird on 2026-10-14?"}
+  expect: {status: completed, root_cause: {region: EMEA, payment_method: card}}
+- id: partner-bulk-deal
+  request: {question: "Big revenue spike", metric: revenue, anomaly_date: 2026-11-03}
+  expect: {status: completed, root_cause: {region: APAC, channel: partner}}
+- id: referral-bots
+  request: {question: "Signups jumped on 2026-10-27"}
+  expect: {status: completed, root_cause: {region: LATAM, source: referral}}
+- id: tracking-bug
+  request: {question: "Active users fell on 2026-11-18"}
+  expect: {status: completed, root_cause: {client_version: "5.2", product: assistant}}
+- id: normal-day-revenue
+  request: {question: "Is revenue normal?", metric: revenue, anomaly_date: 2026-10-21}
+  expect: {status: no_anomaly}
+- id: normal-day-dau
+  request: {question: "Check dau", metric: dau, anomaly_date: 2026-10-29}
+  expect: {status: no_anomaly}
+- id: vague-question
+  request: {question: "Something is off with the numbers"}
+  expect: {status: needs_clarification}
+- id: unauthorized-role
+  request: {question: "Revenue dropped", metric: revenue, anomaly_date: 2026-10-14, requested_by_role: marketing}
+  expect: {status: denied}
