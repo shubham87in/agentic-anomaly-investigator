@@ -14,6 +14,7 @@ class Status(str, Enum):
     NEEDS_CLARIFICATION = "needs_clarification"
     NEEDS_HUMAN_REVIEW = "needs_human_review"
     DENIED = "denied"
+    REFUSED = "refused"
     FAILED = "failed"
 
 
@@ -60,6 +61,16 @@ class TraceStep(BaseModel):
     ms: float
 
 
+class GuardrailCheck(BaseModel):
+    """One guardrail decision. Recorded on the result and summarized in the trace."""
+
+    stage: str  # "input" or "output"
+    check: str
+    passed: bool
+    action: str  # allow | refuse | review | redact | drop_sop | drop_memory | disabled
+    detail: str = ""
+
+
 class InvestigationResult(BaseModel):
     status: Status
     request: AnomalyRequest
@@ -69,3 +80,4 @@ class InvestigationResult(BaseModel):
     similar_cases: list[str] = Field(default_factory=list)
     reason: str | None = None
     trace: list[TraceStep] = Field(default_factory=list)
+    guardrails: list[GuardrailCheck] = Field(default_factory=list)

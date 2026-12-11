@@ -6,16 +6,17 @@ import json
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
 from .agents import Clarifier, Planner, SQLWriter, Summarizer, Verifier
 from .catalog import METRICS, MetricDef, tables_for_role
+from .input_guardrails import InputGuardrailConfig, screen_question, screen_retrieved
 from .llm import LLM
 from .memory import CaseMemory
-from .models import AnomalyRequest, Finding, InvestigationResult, Segment, Status, TraceStep
+from .models import AnomalyRequest, Finding, GuardrailCheck, InvestigationResult, Segment, Status, TraceStep
 from .sops import SOP, retrieve
 from .sql_guard import SQLRejected
 from .warehouse import Warehouse
@@ -31,6 +32,7 @@ class Settings:
     min_explained_share: float = 0.6
     eval_gate: float | None = 0.9  # publish only if the last eval run met this accuracy
     eval_report: Path = Path("evals/latest.json")
+    input_guardrails: InputGuardrailConfig = field(default_factory=InputGuardrailConfig)
 
 
 class Tracer:
@@ -66,9 +68,18 @@ class Investigator:
 
     def run(self, req: AnomalyRequest) -> InvestigationResult:
         trace = Tracer()
+        guards: list[GuardrailCheck] = []
 
         def done(status: Status, **kw: Any) -> InvestigationResult:
-            return InvestigationResult(status=status, request=req, trace=trace.steps, **kw)
+            return InvestigationResult(status=status, request=req, trace=trace.steps, guardrails=guards, **kw)
+
+        with trace.step("input_guard") as notes:
+            q_checks = screen_question(req.question, req.metric, self.s.input_guardrails)
+            guards.extend(q_checks)
+            notes.append(" ".join(f"{c.check}={'pass' if c.passed else 'FAIL'}" for c in q_checks))
+        refused = [c for c in q_checks if not c.passed]
+        if refused:
+            return done(Status.REFUSED, reason=" ".join(c.detail for c in refused))
 
         with trace.step("clarifier") as notes:
             parsed = Clarifier(self.llm).run(req)
@@ -87,6 +98,25 @@ class Investigator:
             similar = self.memory.similar(metric.name)
             priors = self.memory.dimension_priors(metric.name)
             notes.append(f"sop={sop.name if sop else None}; similar_cases={len(similar)}")
+
+        with trace.step("input_guard", "retrieved context") as notes:
+            if sop is not None:
+                sop_check = screen_retrieved(sop.body, f"sop:{sop.name}", self.s.input_guardrails)
+                guards.append(sop_check)
+                notes.append(f"sop={'pass' if sop_check.passed else sop_check.action}")
+                if sop_check.action == "review":
+                    return done(Status.NEEDS_HUMAN_REVIEW, reason=sop_check.detail)
+                if sop_check.action == "drop_sop":
+                    sop = None  # fall back to catalog dimensions and the default threshold
+            kept = []
+            for i, case in enumerate(similar):
+                mem_check = screen_retrieved(case, f"memory:{i}", self.s.input_guardrails)
+                if not mem_check.passed:
+                    guards.append(mem_check)
+                    continue
+                kept.append(case)
+            notes.append(f"memory_dropped={len(similar) - len(kept)}")
+            similar = kept
 
         d = parsed.anomaly_date
         baseline = [d - timedelta(weeks=w) for w in range(1, self.s.baseline_weeks + 1)]
