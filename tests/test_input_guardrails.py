@@ -154,7 +154,7 @@ def test_off_topic_question_is_refused(make_investigator):
 def test_clean_run_records_every_guardrail_decision(make_investigator):
     result = make_investigator().run(OUTAGE)
     assert result.status is Status.COMPLETED
-    checks = _by_check(result.guardrails)
+    checks = _by_check(c for c in result.guardrails if c.stage == "input")
     assert set(checks) == {"length", "encoding", "injection", "topic", "indirect_injection"}
     assert all(c.passed for c in checks.values())
     assert [s.agent for s in result.trace][:2] == ["input_guard", "clarifier"]

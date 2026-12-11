@@ -17,6 +17,13 @@ from .input_guardrails import InputGuardrailConfig, screen_question, screen_retr
 from .llm import LLM
 from .memory import CaseMemory
 from .models import AnomalyRequest, Finding, GuardrailCheck, InvestigationResult, Segment, Status, TraceStep
+from .output_guardrails import (
+    OutputGuardrailConfig,
+    check_clarification_quality,
+    check_groundedness,
+    check_pii_secrets,
+    check_summary_quality,
+)
 from .sops import SOP, retrieve
 from .sql_guard import SQLRejected
 from .warehouse import Warehouse
@@ -33,6 +40,7 @@ class Settings:
     eval_gate: float | None = 0.9  # publish only if the last eval run met this accuracy
     eval_report: Path = Path("evals/latest.json")
     input_guardrails: InputGuardrailConfig = field(default_factory=InputGuardrailConfig)
+    output_guardrails: OutputGuardrailConfig = field(default_factory=OutputGuardrailConfig)
 
 
 class Tracer:
@@ -65,6 +73,7 @@ class Investigator:
         self.memory = memory or CaseMemory()
         self.s = settings or Settings()
         self.verifier = Verifier(warehouse)
+        self._vocab: dict[str, dict[str, set[str]]] = {}
 
     def run(self, req: AnomalyRequest) -> InvestigationResult:
         trace = Tracer()
@@ -85,7 +94,15 @@ class Investigator:
             parsed = Clarifier(self.llm).run(req)
             notes.append(parsed if isinstance(parsed, str) else f"{parsed.metric} @ {parsed.anomaly_date}")
         if isinstance(parsed, str):
-            return done(Status.NEEDS_CLARIFICATION, clarification=parsed)
+            with trace.step("output_guard", "clarification") as notes:
+                question, pii = check_pii_secrets(parsed, self.s.output_guardrails, field="clarifying question")
+                quality = check_clarification_quality(question, self.s.output_guardrails)
+                guards.extend([pii, quality])
+                notes.append(f"pii_secrets={_flag(pii)} refusal_quality={_flag(quality)}")
+            failed = [c.detail for c in (pii, quality) if not c.passed]
+            if failed:
+                return done(Status.NEEDS_HUMAN_REVIEW, clarification=question, reason="; ".join(failed))
+            return done(Status.NEEDS_CLARIFICATION, clarification=question)
         metric = METRICS[parsed.metric]
 
         with trace.step("authorizer", f"role={req.requested_by_role}"):
@@ -181,13 +198,32 @@ class Investigator:
             summary, unsupported = Summarizer(self.llm).run(facts)
             notes.append(f"unsupported_numbers={unsupported}")
 
-        if not verified or unsupported or explained < self.s.min_explained_share:
-            why = (
-                "verification failed"
-                if not verified
-                else (f"summary cites unsupported numbers {unsupported}" if unsupported else "low explained share")
+        with trace.step("output_guard", "summary") as notes:
+            cfg = self.s.output_guardrails
+            summary, pii = check_pii_secrets(summary, cfg)
+            vocab = self._vocabulary(metric) if cfg.groundedness else {}
+            grounded = check_groundedness(summary, finding, vocab, [d, *baseline], cfg)
+            quality = check_summary_quality(summary, cfg)
+            out_checks = [pii, grounded, quality]
+            guards.extend(out_checks)
+            notes.append(" ".join(f"{c.check}={_flag(c)}" for c in out_checks))
+
+        reasons = []
+        if not verified:
+            reasons.append("verification failed")
+        reasons += [c.detail for c in out_checks if not c.passed]
+        if unsupported:
+            reasons.append(f"summary cites unsupported numbers {unsupported}")
+        if explained < self.s.min_explained_share:
+            reasons.append("low explained share")
+        if reasons:
+            return done(
+                Status.NEEDS_HUMAN_REVIEW,
+                finding=finding,
+                summary=summary,
+                similar_cases=similar,
+                reason="; ".join(reasons),
             )
-            return done(Status.NEEDS_HUMAN_REVIEW, finding=finding, summary=summary, similar_cases=similar, reason=why)
 
         gate = self._gate()
         if gate:
@@ -271,6 +307,11 @@ class Investigator:
         checks.append(f"root-cause slice matches drill-down: {'ok' if agree else 'MISMATCH'}")
         return checks
 
+    def _vocabulary(self, m: MetricDef) -> dict[str, set[str]]:
+        if m.table not in self._vocab:
+            self._vocab[m.table] = self.verifier.dimension_values(m)
+        return {dim: vals for dim, vals in self._vocab[m.table].items() if dim in m.dimensions}
+
     def _gate(self) -> str | None:
         if self.s.eval_gate is None:
             return None
@@ -280,3 +321,9 @@ class Investigator:
         if acc < self.s.eval_gate:
             return f"Last eval accuracy {acc:.0%} is below the {self.s.eval_gate:.0%} publish gate."
         return None
+
+
+def _flag(check: GuardrailCheck) -> str:
+    if check.action == "disabled":
+        return "off"
+    return "pass" if check.passed else check.action.upper()

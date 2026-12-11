@@ -126,6 +126,15 @@ class Verifier:
         base = sum(by_day.get(b.isoformat(), 0.0) for b in baseline) / len(baseline)
         return current, base
 
+    def dimension_values(self, m: MetricDef) -> dict[str, set[str]]:
+        """Every value each dimension of the metric's table can take (the groundedness vocabulary)."""
+        return {
+            dim: {
+                str(r["v"]) for r in self.wh.query(f"SELECT DISTINCT {dim} AS v FROM {m.table}") if r["v"] is not None
+            }
+            for dim in m.dimensions
+        }
+
     @staticmethod
     def agree(a: tuple[float, float], b: tuple[float, float], tol: float = 0.005) -> bool:
         return all(abs(x - y) <= tol * max(1.0, abs(x), abs(y)) for x, y in zip(a, b))

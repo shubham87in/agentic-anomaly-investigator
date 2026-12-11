@@ -2,49 +2,49 @@
   "accuracy": 1.0,
   "cases": 12,
   "llm": "mock",
-  "run_at": "2026-12-11T02:37:39+00:00",
+  "run_at": "2026-12-11T04:40:52+00:00",
   "results": [
     {
       "id": "card-outage-revenue",
       "passed": true,
       "note": "ok",
       "status": "completed",
-      "steps": 18
+      "steps": 19
     },
     {
       "id": "card-outage-orders",
       "passed": true,
       "note": "ok",
       "status": "completed",
-      "steps": 18
+      "steps": 19
     },
     {
       "id": "card-outage-free-text",
       "passed": true,
       "note": "ok",
       "status": "completed",
-      "steps": 18
+      "steps": 19
     },
     {
       "id": "partner-bulk-deal",
       "passed": true,
       "note": "ok",
       "status": "completed",
-      "steps": 18
+      "steps": 19
     },
     {
       "id": "referral-bots",
       "passed": true,
       "note": "ok",
       "status": "completed",
-      "steps": 12
+      "steps": 13
     },
     {
       "id": "tracking-bug",
       "passed": true,
       "note": "ok",
       "status": "completed",
-      "steps": 15
+      "steps": 16
     },
     {
       "id": "normal-day-revenue",
@@ -65,7 +65,7 @@
       "passed": true,
       "note": "ok",
       "status": "needs_clarification",
-      "steps": 2
+      "steps": 3
     },
     {
       "id": "unauthorized-role",
