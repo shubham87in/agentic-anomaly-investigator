@@ -31,7 +31,9 @@ flowchart TD
     S --> V[Verifier · code<br/>2 independent recomputations]
     S --> M[Summarizer · LLM]
     M --> F[Faithfulness check · code<br/>every number must come from facts]
-    F --> E{Eval gate<br/>last accuracy ≥ 90%?}
+    F --> OG[Output guard · code<br/>PII/secret redaction, groundedness, refusal quality]
+    OG -- any failure --> H
+    OG --> E{Eval gate<br/>last accuracy ≥ 90%?}
     E -- yes --> O[Publish + save to case memory]
     E -- no --> H[Human review]
 ```
@@ -43,11 +45,11 @@ flowchart TD
 | Clarify | Map free text to a known metric and date | Metric must exist in the catalog, else ask a question back |
 | Plan | Order dimensions using the SOP and past cases | Unknown dimensions dropped, skipped ones appended |
 | Write SQL | Breakdown query per dimension | Guard: one SELECT, allowlisted tables, forced LIMIT; read-only connection |
-| Summarize | Plain-English summary | Every number in the text must appear in the verified facts |
+| Summarize | Plain-English summary | Every number in the text must appear in the verified facts; output guard redacts PII/secrets, checks every named segment and date against the finding, and rejects refusals or boilerplate |
 
 ## Outcomes the supervisor can return
 
-`completed` · `no_anomaly` (move inside the SOP's normal band) · `needs_clarification` · `denied` (role can't read the table) · `needs_human_review` (no concentrated driver, a failed check, or the eval gate isn't met) · `failed` (no safe SQL after retries; fails closed).
+`completed` · `no_anomaly` (move inside the SOP's normal band) · `needs_clarification` · `denied` (role can't read the table) · `needs_human_review` (no concentrated driver, a failed check or output guardrail, or the eval gate isn't met) · `failed` (no safe SQL after retries; fails closed).
 
 ## Quickstart (no API keys, no cloud)
 
@@ -67,6 +69,18 @@ investigate ask "Active users fell on 2026-11-18" --trace
 ```
 
 To run against Snowflake, install `.[snowflake]`, fill in `.env.example`, load the same three tables, and pass `--warehouse snowflake`. Use a role that only has `SELECT` on those tables.
+
+## Output guardrails
+
+`output_guardrails.py` checks model-written text before it reaches anyone. Each check is a switch on `Settings(output_guardrails=OutputGuardrailConfig(...))`; every decision lands on `result.guardrails` and as an `output_guard` trace step, and any failure routes the run to `needs_human_review` with the check's reason.
+
+| Check | Runs on | Catches |
+|---|---|---|
+| `pii_secrets` | summary and clarifying question | e-mails, phone numbers, card numbers (Luhn-checked), SSNs, IP addresses, API keys (Anthropic, OpenAI, AWS, GitHub, Slack), JWTs, private keys, `password=…`. Redacted in place as `[REDACTED:<kind>]` and flagged |
+| `groundedness` | summary | any dimension value (`APAC`, "the partner channel", "version 5.1"), `dimension = value` pair, or date (ISO or "October 21") that isn't in the verified finding. The vocabulary is read from the warehouse with code-written `SELECT DISTINCT` queries. This extends the existing check that every number comes from the facts |
+| `refusal_quality` | summary and clarifying question | a summary that is empty, a refusal, or assistant boilerplate; a clarifying question that isn't a question, is over 300 chars, or is boilerplate |
+
+Lowercase values that double as ordinary words (`sales`, `core`, `card`) only count as named when they sit next to their dimension's noun ("card payments", "sales channel") or in `dimension = value` form, so "Sales were weak" doesn't trip the check.
 
 ## Evals
 
@@ -100,6 +114,7 @@ src/anomaly_investigator/
   supervisor.py   orchestration, budget, stop/escalate rules, eval gate
   agents.py       clarifier, planner, SQL writer, verifier, summarizer
   sql_guard.py    static SQL checks
+  output_guardrails.py  PII/secret redaction, groundedness and refusal-quality checks
   llm.py          LLM interface, Anthropic provider, deterministic mock
   memory.py       case memory
   sops.py         runbook retrieval
