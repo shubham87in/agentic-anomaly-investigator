@@ -14,6 +14,7 @@ class Status(str, Enum):
     NEEDS_CLARIFICATION = "needs_clarification"
     NEEDS_HUMAN_REVIEW = "needs_human_review"
     DENIED = "denied"
+    REFUSED = "refused"
     FAILED = "failed"
 
 

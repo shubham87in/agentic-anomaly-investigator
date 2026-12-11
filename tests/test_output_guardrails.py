@@ -185,7 +185,7 @@ def test_good_clarification_still_asks(make_investigator):
 def test_clean_run_records_each_output_check(make_investigator):
     result = make_investigator().run(OUTAGE)
     assert result.status is Status.COMPLETED
-    assert {c.check for c in result.guardrails} == {"pii_secrets", "groundedness", "refusal_quality"}
+    assert {c.check for c in result.guardrails if c.stage == "output"} == {"pii_secrets", "groundedness", "refusal_quality"}
     assert all(c.passed for c in result.guardrails)
     assert "[REDACTED" not in result.summary
 
