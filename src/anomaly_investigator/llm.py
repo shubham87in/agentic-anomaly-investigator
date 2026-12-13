@@ -64,6 +64,7 @@ class MockLLM:
             "plan": _plan,
             "write_sql": _write_sql,
             "summarize": _summarize,
+            "judge": _judge,
         }
         self.policies.update(overrides or {})
         self.calls: list[str] = []
@@ -134,3 +135,9 @@ def _summarize(p: dict[str, Any]) -> str:
         )
         + "Both independent recomputations agree."
     )
+
+
+def _judge(p: dict[str, Any]) -> str:
+    from .judge import rule_verdict_json  # local import: judge.py imports this module
+
+    return rule_verdict_json(p)
