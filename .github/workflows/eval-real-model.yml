@@ -1,0 +1,65 @@
+name: eval-real-model
+
+# Scores a real model (Claude) on the same golden cases. Needs the ANTHROPIC_API_KEY repo secret;
+# without it the job logs why and exits successfully, so forks and keyless repos stay green.
+on:
+  schedule:
+    - cron: "17 6 * * 1" # Mondays 06:17 UTC
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "Anthropic model id (blank = the CLI default)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eval-real-model
+  cancel-in-progress: false
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - name: Check for ANTHROPIC_API_KEY
+        id: key
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "ANTHROPIC_API_KEY is not set as a repository secret; skipping the real-model eval."
+            echo "::notice title=Real-model eval skipped::Add an ANTHROPIC_API_KEY repository secret to enable it."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.key.outputs.enabled == 'true'
+      - uses: actions/setup-python@v5
+        if: steps.key.outputs.enabled == 'true'
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+        if: steps.key.outputs.enabled == 'true'
+      - name: Run golden cases with Claude
+        if: steps.key.outputs.enabled == 'true'
+        env:
+          LLM: anthropic
+          MODEL_INPUT: ${{ inputs.model }}
+        # Gates against evals/baselines/anthropic-<model>.json when one is committed (5-point
+        # tolerance by default: the model is sampled). With no baseline yet the report is only
+        # uploaded; record one with `LLM=anthropic make eval-baseline` and commit it.
+        run: |
+          if [ -n "$MODEL_INPUT" ]; then export ANTHROPIC_MODEL="$MODEL_INPUT"; fi
+          investigate eval --check-baseline --min-accuracy 0
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.key.outputs.enabled == 'true'
+        with:
+          name: eval-report-claude
+          path: |
+            evals/REPORT_claude.md
+            evals/latest.json
+          if-no-files-found: warn
