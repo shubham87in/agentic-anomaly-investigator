@@ -10,6 +10,7 @@ from datetime import date
 from pathlib import Path
 
 from .evals import baseline_from_report, baseline_path, compare_to_baseline, report_name, run_evals
+from .judge import CRITERIA, Judge, LLMJudge, RuleJudge, calibration_report_name, run_calibration
 from .llm import LLM, AnthropicLLM, MockLLM
 from .memory import CaseMemory
 from .models import AnomalyRequest
@@ -22,6 +23,13 @@ DB = Path(os.environ.get("NIMBUS_DB", "data/nimbus.db"))
 
 def _llm(name: str) -> LLM:
     return AnthropicLLM() if name == "anthropic" else MockLLM()
+
+
+def _judge(kind: str, llm_name: str) -> Judge | None:
+    """``rules``: the deterministic rule-based judge. ``llm``: the rubric sent to ``--llm``."""
+    if kind == "none":
+        return None
+    return LLMJudge(_llm(llm_name)) if kind == "llm" else RuleJudge()
 
 
 def _warehouse(name: str) -> Warehouse:
@@ -56,7 +64,25 @@ def main(argv: list[str] | None = None) -> int:
     )
     ev.add_argument("--require-baseline", action="store_true", help="With --check-baseline: fail if none exists")
     ev.add_argument("--update-baseline", action="store_true", help="Write this run as the model's baseline")
+    ev.add_argument(
+        "--judge",
+        choices=["rules", "llm", "none"],
+        default="rules",
+        help="Score each summary against evals/JUDGE_RUBRIC.md (informational, not gated). "
+        "llm = the --llm model as judge",
+    )
+    jc = sub.add_parser("judge-calibrate", help="Check the summary judge against hand-labelled summaries")
+    jc.add_argument("--items", type=Path, default=Path("evals/judge_calibration.yaml"))
+    jc.add_argument("--out", type=Path, default=Path("evals"), help="Where the calibration report goes")
+    jc.add_argument("--judge", choices=["rules", "llm"], default="rules", help="llm = the --llm model as judge")
+    jc.add_argument("--min-agreement", type=float, default=0.9, help="Floor on good/bad agreement with the labels")
+    jc.add_argument(
+        "--min-criterion-agreement", type=float, default=0.8, help="Floor on pass/fail agreement for each criterion"
+    )
     args = p.parse_args(argv)
+
+    if args.cmd == "judge-calibrate":
+        return _judge_calibrate(args)
 
     if args.cmd == "seed":
         print(f"Seeded {seed(DB)}")
@@ -86,8 +112,29 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+def _judge_calibrate(args: argparse.Namespace) -> int:
+    judge = _judge(args.judge, args.llm)
+    assert judge is not None
+    report = run_calibration(judge, args.items, args.out, floor=args.min_agreement)
+    per = ", ".join(f"{c} {report['per_criterion'][c]['agreement']:.0%}" for c in CRITERIA)
+    kappa = "n/a" if report["kappa"] is None else f"{report['kappa']:.2f}"
+    print(
+        f"[{report['judge']}] agreement {report['agreement']:.0%} (kappa {kappa}) on {report['items']} labelled "
+        f"summaries; per criterion: {per} -> {args.out / calibration_report_name(report['judge'])}"
+    )
+    code = 0
+    if report["agreement"] < args.min_agreement:
+        print(f"FAIL: agreement is below the {args.min_agreement:.0%} floor")
+        code = 1
+    for c in CRITERIA:
+        if report["per_criterion"][c]["agreement"] < args.min_criterion_agreement:
+            print(f"FAIL: {c} agreement is below the {args.min_criterion_agreement:.0%} floor")
+            code = 1
+    return code
+
+
 def _eval(inv: Investigator, args: argparse.Namespace) -> int:
-    report = run_evals(inv, args.cases, args.out)
+    report = run_evals(inv, args.cases, args.out, judge=_judge(args.judge, args.llm))
     print(
         f"[{report['llm']}] accuracy {report['accuracy']:.0%} on {report['cases']} cases "
         f"(status {report['status_accuracy']:.0%}, root cause {report['root_cause_accuracy'] or 0:.0%}) "
