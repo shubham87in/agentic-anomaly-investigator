@@ -55,6 +55,16 @@ jobs:
         run: |
           if [ -n "$MODEL_INPUT" ]; then export ANTHROPIC_MODEL="$MODEL_INPUT"; fi
           investigate eval --check-baseline --min-accuracy 0
+      - name: Calibrate Claude as the summary judge
+        if: always() && steps.key.outputs.enabled == 'true'
+        env:
+          LLM: anthropic
+          MODEL_INPUT: ${{ inputs.model }}
+        # Sends evals/JUDGE_RUBRIC.md verbatim as the system prompt for each labelled summary and
+        # reports agreement with the labels. Report only (no floor) until a first run is reviewed.
+        run: |
+          if [ -n "$MODEL_INPUT" ]; then export ANTHROPIC_MODEL="$MODEL_INPUT"; fi
+          investigate judge-calibrate --judge llm --min-agreement 0 --min-criterion-agreement 0
       - uses: actions/upload-artifact@v4
         if: always() && steps.key.outputs.enabled == 'true'
         with:
@@ -62,4 +72,5 @@ jobs:
           path: |
             evals/REPORT_claude.md
             evals/latest.json
+            evals/JUDGE_CALIBRATION_llm-anthropic-*.md
           if-no-files-found: warn

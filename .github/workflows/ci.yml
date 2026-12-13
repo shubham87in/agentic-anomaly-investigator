@@ -33,6 +33,12 @@ jobs:
       - run: pip install -e ".[dev]"
       - name: Eval regression gate (vs evals/baselines/mock.json)
         run: make eval-check
+      # The rule-based summary judge must agree with the hand-labelled summaries in
+      # evals/judge_calibration.yaml: at least 90% on good/bad and 80% on each criterion.
+      # Summary-quality scores in the eval report are informational and not gated.
+      - name: Judge calibration gate (rule-based judge vs hand labels)
+        if: always()
+        run: make judge-calibration
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -40,3 +46,4 @@ jobs:
           path: |
             evals/REPORT.md
             evals/latest.json
+            evals/JUDGE_CALIBRATION.md
