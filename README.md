@@ -73,6 +73,8 @@ export LLM=anthropic ANTHROPIC_API_KEY=...
 investigate ask "Active users fell on 2026-11-18" --trace
 ```
 
+`LLM` (or `--llm`) takes a spec: `mock`, `anthropic[:model]`, `openai[:model]` or `gemini[:model]`, e.g. `LLM=openai:gpt-5-mini` with `OPENAI_API_KEY`, or `LLM=gemini` with `GEMINI_API_KEY`. Default models are overridable with `ANTHROPIC_MODEL`, `OPENAI_MODEL` and `GEMINI_MODEL`.
+
 To run against Snowflake, install `.[snowflake]`, fill in `.env.example`, load the same three tables, and pass `--warehouse snowflake`. Use a role that only has `SELECT` on those tables.
 
 ## Input guardrails
@@ -152,6 +154,19 @@ Getting the root cause right is not the same as writing a useful summary, so sum
 
 **On eval runs.** Each eval result row now stores the `summary`, and `investigate eval` judges it (`--judge rules|llm|none`, default `rules`). The scores appear in the report under "Summary quality" and are **not gated**. With the mock LLM all 14 summaries pass faithfulness, clarity and uncertainty and all 14 fail actionability: the summarizer prompt never asks for a next step, and the mock's summaries come from one template, so the scores are uniform. That gap is a finding, not something to gate on until the summarizer is changed.
 
+### Model comparison
+
+`make compare MODELS=mock,anthropic:claude-sonnet-5-5,openai:gpt-5,gemini:gemini-2.5-pro` runs the same 35 golden cases through each model and writes [evals/COMPARISON.md](evals/COMPARISON.md) and `evals/comparison.json` (which records the golden file's sha256). It never writes `evals/latest.json` (the publish gate) or `REPORT.md`. Per model:
+
+- **Accuracy**: overall, status and root-cause accuracy, plus accuracy per tag, from the same scoring as `make eval`.
+- **Cost per run**: input and output tokens, as reported by the provider on every call, times the per-1M-token prices in [evals/prices.yaml](evals/prices.yaml). That table is maintained by hand, has not been checked against live pricing pages (every real-model entry is `status: verify`), and uses the same entries as [governed-text2sql-mcp](https://github.com/shubham87in/governed-text2sql-mcp). The mock makes no API calls, so its cost is $0; a model missing from the table shows n/a.
+- **Latency**: wall-clock time of each model call only (SQL, verification and guardrails excluded), as nearest-rank p50 and p95 over every call in the run. An investigation makes several calls (clarify, plan, one SQL query per dimension, summarize).
+- **Summary quality** (informational, not gated): the rule-based judge's "good" share and per-criterion pass rate on that model's summaries.
+
+A model whose API key isn't set is listed as `skipped (no key)` with no numbers; a model whose every call fails is listed as `error`. The Anthropic, OpenAI (Chat Completions) and Gemini adapters in `llm.py` share one interface, record token usage from each response, and are tested with fake HTTP transports, so the tests need no network or keys. CI runs the comparison with the mock and a keyless Anthropic model as a smoke test, into a temp directory, because latency changes on every run.
+
+The committed comparison was run without any API keys, so only the mock has numbers: 35/35 correct, $0, 162 model calls. Its sub-millisecond latencies measure Python function calls, not a model. No real model has been compared yet.
+
 ## Design decisions
 
 - **Same weekday baseline** (previous 4 weeks), so a normal Monday isn't flagged against a weekend-heavy average.
@@ -170,7 +185,8 @@ src/anomaly_investigator/
   sql_guard.py    static SQL checks
   input_guardrails.py  length, encoding, injection (direct + indirect) and topic checks
   output_guardrails.py  PII/secret redaction, groundedness and refusal-quality checks
-  llm.py          LLM interface, Anthropic provider, deterministic mock
+  llm.py          LLM interface, Anthropic / OpenAI / Gemini adapters, deterministic mock
+  compare.py      model-comparison runner (accuracy, cost per run, p50/p95 latency)
   memory.py       case memory
   sops.py         runbook retrieval
   warehouse.py    synthetic Nimbus data (SQLite) + Snowflake backend
@@ -178,7 +194,8 @@ src/anomaly_investigator/
   judge.py        LLM-as-judge for summaries (rubric, rule-based judge, calibration)
 sops/             human-written runbooks the agents follow
 evals/            golden cases, latest report, per-model baselines (evals/baselines/),
-                  judge rubric, labelled calibration set and calibration report
+                  judge rubric, labelled calibration set and calibration report,
+                  model comparison and the hand-maintained price table (prices.yaml)
 ```
 
 ## Roadmap
