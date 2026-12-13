@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 import random
 import sqlite3
+from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Protocol
@@ -20,13 +21,117 @@ CHANNELS = {"web": 0.5, "sales": 0.3, "partner": 0.2}
 SOURCES = {"organic": 0.4, "paid_search": 0.3, "referral": 0.15, "social": 0.15}
 CLIENT_VERSIONS = {"5.0": 0.25, "5.1": 0.35, "5.2": 0.4}
 
-# Injected incidents. These are the ground truth for the eval suite.
-INCIDENTS = {
-    "card_outage_emea": date(2026, 10, 14),
-    "apac_partner_bulk_deal": date(2026, 11, 3),
-    "latam_referral_bots": date(2026, 10, 27),
-    "assistant_tracking_bug": date(2026, 11, 18),
+
+@dataclass(frozen=True)
+class Incident:
+    """One injected incident: on ``day``, rows of ``table`` matching every ``segment`` filter get
+    their ``measures`` multiplied by ``factor``. An empty segment hits every row (a diffuse change
+    with no single driver)."""
+
+    day: date
+    table: str
+    segment: dict[str, str]
+    factor: float
+    measures: tuple[str, ...]
+    description: str
+
+    def hits(self, d: date, row: dict[str, str]) -> bool:
+        return d == self.day and all(row.get(k) == v for k, v in self.segment.items())
+
+
+ORDERS, SIGNUPS, DAU = "fct_orders_daily", "fct_signups_daily", "fct_dau_daily"
+
+# Injected incidents. These are the ground truth for the eval suite (evals/golden_cases.yaml
+# references them by name, and tests check every expected root cause against this table).
+INCIDENTS: dict[str, Incident] = {
+    "card_outage_emea": Incident(
+        date(2026, 10, 14),
+        ORDERS,
+        {"region": "EMEA", "payment_method": "card"},
+        0.1,
+        ("orders",),
+        "Card payment provider outage in EMEA",
+    ),
+    "apac_partner_bulk_deal": Incident(
+        date(2026, 11, 3),
+        ORDERS,
+        {"region": "APAC", "channel": "partner"},
+        5,
+        ("orders",),
+        "One-off bulk deal through an APAC partner",
+    ),
+    "latam_referral_bots": Incident(
+        date(2026, 10, 27),
+        SIGNUPS,
+        {"region": "LATAM", "source": "referral"},
+        10,
+        ("signups",),
+        "Bot sign-ups through a LATAM referral link",
+    ),
+    "assistant_tracking_bug": Incident(
+        date(2026, 11, 18),
+        DAU,
+        {"product": "assistant", "client_version": "5.2"},
+        0.05,
+        ("dau",),
+        "Telemetry bug in the assistant on client 5.2",
+    ),
+    "na_invoice_billing_outage": Incident(
+        date(2026, 11, 13),
+        ORDERS,
+        {"region": "NA", "payment_method": "invoice"},
+        0.1,
+        ("orders",),
+        "Invoicing system outage in NA",
+    ),
+    "apac_paypal_analytics_double_charge": Incident(
+        date(2026, 10, 10),
+        ORDERS,
+        {"region": "APAC", "product": "analytics", "payment_method": "paypal"},
+        8,
+        ("orders",),
+        "Checkout retry bug duplicating PayPal orders for analytics in APAC",
+    ),
+    "analytics_price_misconfig": Incident(
+        date(2026, 11, 9),
+        ORDERS,
+        {"product": "analytics"},
+        2,
+        ("revenue",),
+        "Analytics list price doubled by a config error (order counts unaffected)",
+    ),
+    "na_paid_search_paused": Incident(
+        date(2026, 10, 5),
+        SIGNUPS,
+        {"region": "NA", "source": "paid_search"},
+        0,
+        ("signups",),
+        "NA paid-search campaigns paused by an expired card",
+    ),
+    "signup_page_slowdown": Incident(
+        date(2026, 11, 12),
+        SIGNUPS,
+        {},
+        0.7,
+        ("signups",),
+        "Sign-up page slowdown hitting every region and source evenly",
+    ),
+    "client_5_0_crash": Incident(
+        date(2026, 11, 1),
+        DAU,
+        {"client_version": "5.0"},
+        0.3,
+        ("dau",),
+        "Crash on launch in client 5.0 across every region and product",
+    ),
 }
+
+
+def _apply(table: str, measure: str, d: date, row: dict[str, str], value: float) -> float:
+    for inc in INCIDENTS.values():
+        if inc.table == table and measure in inc.measures and inc.hits(d, row):
+            value = value * inc.factor
+    return value
 
 
 class Warehouse(Protocol):
@@ -63,21 +168,18 @@ def seed(path: Path) -> Path:
                 for pm, pmw in PAYMENT_METHODS.items():
                     for ch, chw in CHANNELS.items():
                         n = _noisy(rng, 60 * rw * pw * pmw * chw * weekday + 1)
-                        if d == INCIDENTS["card_outage_emea"] and region == "EMEA" and pm == "card":
-                            n = round(n * 0.1)
-                        if d == INCIDENTS["apac_partner_bulk_deal"] and region == "APAC" and ch == "partner":
-                            n = n * 5
-                        revenue = round(n * price * rng.uniform(0.97, 1.03), 2)
+                        row = {"region": region, "product": product, "payment_method": pm, "channel": ch}
+                        n = round(_apply(ORDERS, "orders", d, row, n))
+                        revenue = round(_apply(ORDERS, "revenue", d, row, n * price * rng.uniform(0.97, 1.03)), 2)
                         orders_rows.append((d.isoformat(), region, product, pm, ch, n, revenue))
                 for ver, vw in CLIENT_VERSIONS.items():
                     n = _noisy(rng, 4000 * rw * pw * vw * weekday)
-                    if d == INCIDENTS["assistant_tracking_bug"] and product == "assistant" and ver == "5.2":
-                        n = round(n * 0.05)
+                    row = {"region": region, "product": product, "client_version": ver}
+                    n = round(_apply(DAU, "dau", d, row, n))
                     dau_rows.append((d.isoformat(), region, product, ver, n))
             for src, sw in SOURCES.items():
                 n = _noisy(rng, 200 * rw * sw * weekday)
-                if d == INCIDENTS["latam_referral_bots"] and region == "LATAM" and src == "referral":
-                    n = n * 10
+                n = round(_apply(SIGNUPS, "signups", d, {"region": region, "source": src}, n))
                 signup_rows.append((d.isoformat(), region, src, n))
     con.executemany("INSERT INTO fct_orders_daily VALUES (?,?,?,?,?,?,?)", orders_rows)
     con.executemany("INSERT INTO fct_signups_daily VALUES (?,?,?,?)", signup_rows)

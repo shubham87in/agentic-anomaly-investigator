@@ -9,7 +9,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from .evals import run_evals
+from .evals import baseline_from_report, baseline_path, compare_to_baseline, report_name, run_evals
 from .llm import LLM, AnthropicLLM, MockLLM
 from .memory import CaseMemory
 from .models import AnomalyRequest
@@ -44,7 +44,18 @@ def main(argv: list[str] | None = None) -> int:
     ask.add_argument("--date", type=date.fromisoformat)
     ask.add_argument("--role", default="analyst")
     ask.add_argument("--trace", action="store_true", help="Print every agent step")
-    sub.add_parser("eval", help="Run golden cases and write evals/latest.json")
+    ev = sub.add_parser("eval", help="Run golden cases and write evals/latest.json")
+    ev.add_argument("--cases", type=Path, default=Path("evals/golden_cases.yaml"))
+    ev.add_argument("--out", type=Path, default=Path("evals"), help="Where latest.json and the report go")
+    ev.add_argument("--baselines", type=Path, default=Path("evals/baselines"))
+    ev.add_argument("--min-accuracy", type=float, default=0.9, help="Absolute floor (also the publish gate)")
+    ev.add_argument(
+        "--check-baseline",
+        action="store_true",
+        help="Fail if any metric drops below evals/baselines/<model>.json (skipped if there is none)",
+    )
+    ev.add_argument("--require-baseline", action="store_true", help="With --check-baseline: fail if none exists")
+    ev.add_argument("--update-baseline", action="store_true", help="Write this run as the model's baseline")
     args = p.parse_args(argv)
 
     if args.cmd == "seed":
@@ -58,9 +69,7 @@ def main(argv: list[str] | None = None) -> int:
         memory=CaseMemory(Path("data/case_memory.db")),
     )
     if args.cmd == "eval":
-        report = run_evals(inv, Path("evals/golden_cases.yaml"), Path("evals"))
-        print(f"Accuracy {report['accuracy']:.0%} on {report['cases']} cases → evals/REPORT.md")
-        return 0 if report["accuracy"] >= 0.9 else 1
+        return _eval(inv, args)
 
     result = inv.run(
         AnomalyRequest(question=args.question, metric=args.metric, anomaly_date=args.date, requested_by_role=args.role)
@@ -75,6 +84,37 @@ def main(argv: list[str] | None = None) -> int:
         for s in result.trace:
             print(f"  [{s.agent:<20}] {s.ms:>7.1f} ms  {s.detail}")
     return 0
+
+
+def _eval(inv: Investigator, args: argparse.Namespace) -> int:
+    report = run_evals(inv, args.cases, args.out)
+    print(
+        f"[{report['llm']}] accuracy {report['accuracy']:.0%} on {report['cases']} cases "
+        f"(status {report['status_accuracy']:.0%}, root cause {report['root_cause_accuracy'] or 0:.0%}) "
+        f"-> {args.out / report_name(report['llm'])}"
+    )
+    code = 0
+    if report["accuracy"] < args.min_accuracy:
+        print(f"FAIL: accuracy is below the {args.min_accuracy:.0%} floor")
+        code = 1
+    path = baseline_path(args.baselines, report["llm"])
+    if args.update_baseline:
+        old = json.loads(path.read_text()) if path.exists() else {}
+        baseline = baseline_from_report(report, old.get("tolerance"))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(baseline, indent=2) + "\n")
+        print(f"Wrote baseline {path}")
+    elif args.check_baseline:
+        if not path.exists():
+            print(f"No baseline at {path}; regression gate skipped (record one with --update-baseline).")
+            return 1 if args.require_baseline else code
+        problems = compare_to_baseline(report, json.loads(path.read_text()))
+        for p in problems:
+            print(f"REGRESSION: {p}")
+        if problems:
+            return 1
+        print(f"No regression against {path}")
+    return code
 
 
 if __name__ == "__main__":
