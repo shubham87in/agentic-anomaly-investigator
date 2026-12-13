@@ -3,6 +3,15 @@
 Every agent call is ``complete(task, system, payload)``: a task name, a system prompt and a
 JSON payload. Real providers send the prompt; ``MockLLM`` dispatches on the task name to a
 deterministic policy so tests and CI need no API key and always give the same answer.
+
+The provider adapters (Anthropic, OpenAI Chat Completions, Gemini) use only the standard
+library. Each sends the same system prompt and the same JSON user message, and records the
+token usage the provider reported for the last call in ``last_usage``, so the model-comparison
+runner can price a run without provider-specific code. The HTTP call goes through
+``transport``, which tests replace with a fake, so nothing here needs the network to be tested.
+
+A provider is chosen by a spec string: ``mock``, ``anthropic[:model]``, ``openai[:model]`` or
+``gemini[:model]`` (see ``make_llm``).
 """
 
 from __future__ import annotations
@@ -12,6 +21,7 @@ import os
 import re
 import urllib.request
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 
@@ -21,33 +31,174 @@ class LLM(Protocol):
     def complete(self, task: str, system: str, payload: dict[str, Any]) -> str: ...
 
 
-class AnthropicLLM:
-    """Claude via the Messages API using only the standard library."""
+Transport = Callable[[str, dict[str, Any], dict[str, str]], dict[str, Any]]
 
-    def __init__(self, model: str | None = None, api_key: str | None = None) -> None:
-        self.model = model or os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5-5")
-        self.api_key = api_key or os.environ["ANTHROPIC_API_KEY"]
-        self.name = f"anthropic:{self.model}"
+
+@dataclass(frozen=True)
+class Usage:
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+
+def http_post_json(url: str, body: dict[str, Any], headers: dict[str, str]) -> dict[str, Any]:
+    req = urllib.request.Request(
+        url, data=json.dumps(body).encode(), headers={"content-type": "application/json", **headers}
+    )
+    with urllib.request.urlopen(req, timeout=120) as resp:
+        data: dict[str, Any] = json.load(resp)
+    return data
+
+
+def _user_message(payload: dict[str, Any]) -> str:
+    return json.dumps(payload, default=str, indent=2)
+
+
+class _HTTPLLM:
+    provider = ""
+    key_envs: tuple[str, ...] = ()
+    model_env = ""
+    default_model = ""
+
+    def __init__(self, model: str | None = None, api_key: str | None = None, transport: Transport | None = None):
+        self.model = model or os.environ.get(self.model_env) or self.default_model
+        self.name = f"{self.provider}:{self.model}"
+        key = api_key or self.find_key()
+        if not key:
+            raise RuntimeError(f"{self.provider}: set {' or '.join(self.key_envs)}")
+        self.api_key = key
+        self._transport = transport or http_post_json
+        self.last_usage = Usage()
+
+    @classmethod
+    def find_key(cls) -> str | None:
+        return next((os.environ[e] for e in cls.key_envs if os.environ.get(e)), None)
 
     def complete(self, task: str, system: str, payload: dict[str, Any]) -> str:
+        # Reset first so a failed call is never billed with the previous call's usage.
+        self.last_usage = Usage()
+        url, body, headers = self._request(system, _user_message(payload))
+        data = self._transport(url, body, headers)
+        self.last_usage = self._usage(data)
+        return self._text(data)
+
+    def _request(self, system: str, user: str) -> tuple[str, dict[str, Any], dict[str, str]]:
+        raise NotImplementedError
+
+    def _text(self, data: dict[str, Any]) -> str:
+        raise NotImplementedError
+
+    def _usage(self, data: dict[str, Any]) -> Usage:
+        raise NotImplementedError
+
+
+class AnthropicLLM(_HTTPLLM):
+    """Claude via the Messages API. Usage: ``usage.input_tokens`` / ``usage.output_tokens``."""
+
+    provider = "anthropic"
+    key_envs = ("ANTHROPIC_API_KEY",)
+    model_env = "ANTHROPIC_MODEL"
+    default_model = "claude-sonnet-5-5"
+
+    def _request(self, system: str, user: str) -> tuple[str, dict[str, Any], dict[str, str]]:
         body = {
             "model": self.model,
             "max_tokens": 2000,
             "system": system,
-            "messages": [{"role": "user", "content": json.dumps(payload, default=str, indent=2)}],
+            "messages": [{"role": "user", "content": user}],
         }
-        req = urllib.request.Request(
-            "https://api.anthropic.com/v1/messages",
-            data=json.dumps(body).encode(),
-            headers={
-                "x-api-key": self.api_key,
-                "anthropic-version": "2023-06-01",
-                "content-type": "application/json",
-            },
-        )
-        with urllib.request.urlopen(req, timeout=120) as resp:
-            data = json.load(resp)
+        headers = {"x-api-key": self.api_key, "anthropic-version": "2023-06-01"}
+        return "https://api.anthropic.com/v1/messages", body, headers
+
+    def _text(self, data: dict[str, Any]) -> str:
         return "".join(b.get("text", "") for b in data["content"])
+
+    def _usage(self, data: dict[str, Any]) -> Usage:
+        u = data.get("usage") or {}
+        # No prompt caching is requested, so input_tokens is the whole billed input.
+        return Usage(int(u.get("input_tokens") or 0), int(u.get("output_tokens") or 0))
+
+
+class OpenAILLM(_HTTPLLM):
+    """OpenAI Chat Completions. Usage: ``usage.prompt_tokens`` / ``usage.completion_tokens`` (incl. reasoning)."""
+
+    provider = "openai"
+    key_envs = ("OPENAI_API_KEY",)
+    model_env = "OPENAI_MODEL"
+    default_model = "gpt-5"
+
+    def _request(self, system: str, user: str) -> tuple[str, dict[str, Any], dict[str, str]]:
+        body = {
+            "model": self.model,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        }
+        return "https://api.openai.com/v1/chat/completions", body, {"authorization": f"Bearer {self.api_key}"}
+
+    def _text(self, data: dict[str, Any]) -> str:
+        return str(data["choices"][0]["message"].get("content") or "")
+
+    def _usage(self, data: dict[str, Any]) -> Usage:
+        u = data.get("usage") or {}
+        return Usage(int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0))
+
+
+class GeminiLLM(_HTTPLLM):
+    """Gemini generateContent. Usage: ``usageMetadata.promptTokenCount`` / ``candidatesTokenCount`` + thoughts."""
+
+    provider = "gemini"
+    key_envs = ("GEMINI_API_KEY", "GOOGLE_API_KEY")
+    model_env = "GEMINI_MODEL"
+    default_model = "gemini-2.5-pro"
+
+    def _request(self, system: str, user: str) -> tuple[str, dict[str, Any], dict[str, str]]:
+        body = {
+            "systemInstruction": {"parts": [{"text": system}]},
+            "contents": [{"role": "user", "parts": [{"text": user}]}],
+        }
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
+        return url, body, {"x-goog-api-key": self.api_key}
+
+    def _text(self, data: dict[str, Any]) -> str:
+        parts = data["candidates"][0]["content"].get("parts") or []
+        return "".join(p.get("text", "") for p in parts)
+
+    def _usage(self, data: dict[str, Any]) -> Usage:
+        u = data.get("usageMetadata") or {}
+        # Thinking tokens are billed at the output rate.
+        out = int(u.get("candidatesTokenCount") or 0) + int(u.get("thoughtsTokenCount") or 0)
+        return Usage(int(u.get("promptTokenCount") or 0), out)
+
+
+PROVIDERS: dict[str, type[_HTTPLLM]] = {
+    "anthropic": AnthropicLLM,
+    "openai": OpenAILLM,
+    "gemini": GeminiLLM,
+}
+
+
+def parse_spec(spec: str) -> tuple[str, str | None]:
+    """``"openai:gpt-5"`` -> ``("openai", "gpt-5")``; ``"anthropic"`` -> ``("anthropic", None)``."""
+    provider, _, model = spec.strip().partition(":")
+    provider = provider.lower()
+    if provider != "mock" and provider not in PROVIDERS:
+        raise ValueError(f"Unknown LLM provider {provider!r}; use mock, {', '.join(PROVIDERS)}")
+    return provider, model or None
+
+
+def missing_key(spec: str) -> str | None:
+    """The env var(s) a spec needs but doesn't have, or None if it can run here."""
+    provider, _ = parse_spec(spec)
+    if provider == "mock":
+        return None
+    cls = PROVIDERS[provider]
+    return None if cls.find_key() else " or ".join(cls.key_envs)
+
+
+def make_llm(spec: str, transport: Transport | None = None) -> LLM:
+    """Build the LLM for a spec. A real provider without its API key raises ``RuntimeError``."""
+    provider, model = parse_spec(spec)
+    if provider == "mock":
+        return MockLLM()
+    return PROVIDERS[provider](model, transport=transport)
 
 
 Policy = Callable[[dict[str, Any]], str]
