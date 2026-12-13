@@ -1,0 +1,244 @@
+# Hand-labelled summaries for calibrating the summary judge (evals/JUDGE_RUBRIC.md).
+#
+# Every item is grounded in a golden case (`case`). Its `facts` are what the investigator
+# verified for that case in an actual run on the seeded warehouse: for completed and
+# needs_human_review cases the summarizer's own facts; for no_anomaly days the verifier's totals
+# and the SOP's normal band. The summaries were written by hand. `label` is good or bad by the
+# rubric, and a bad item lists every criterion it violates in `violates`.
+#
+# The rule-based judge (RuleJudge) never reads `label` or `violates`; only `calibrate` compares.
+# Do not edit labels to make a judge agree. If a label is wrong by the rubric, fix it and say why
+# in `note`.
+
+# --- good -----------------------------------------------------------------------------------
+- id: good-card-outage
+  case: card-outage-revenue
+  facts: {metric: revenue, anomaly_date: "2026-10-14", status: completed, current: 27378.9, baseline: 30954.06, delta: -3575.16, pct_change: -11.5, root_cause: {region: EMEA, payment_method: card}, explained_share_pct: 111.1}
+  summary: >-
+    Revenue dropped 11.5% on 2026-10-14, to 27378.9 against a same-weekday baseline of 30954.06.
+    The whole drop sits in EMEA card payments (region = EMEA, payment_method = card); other
+    segments were flat or slightly up, and two independent recomputations agree. That pattern is
+    consistent with a card-processing problem in EMEA, so the next step is to ask the Payments
+    on-call to check the EMEA card provider for errors that day.
+  label: good
+  violates: []
+
+- id: good-partner-deal
+  case: partner-bulk-deal
+  facts: {metric: revenue, anomaly_date: "2026-11-03", status: completed, current: 39110.27, baseline: 31182.1, delta: 7928.17, pct_change: 25.4, root_cause: {channel: partner, region: APAC}, explained_share_pct: 91.4}
+  summary: >-
+    Revenue rose 25.4% on 2026-11-03 (39110.27 vs a baseline of 31182.1). The partner channel in
+    APAC accounts for 91.4% of the increase. This looks like a one-off partner order rather than a
+    trend; per the SOP, confirm with Sales Ops before alerting anyone.
+  label: good
+  violates: []
+
+- id: good-tracking-bug
+  case: tracking-bug
+  facts: {metric: dau, anomaly_date: "2026-11-18", status: completed, current: 8707.0, baseline: 9951.5, delta: -1244.5, pct_change: -12.5, root_cause: {product: assistant, client_version: "5.2"}, explained_share_pct: 92.9}
+  summary: >-
+    Daily active users dropped 12.5% on 2026-11-18 (8707.0 vs a baseline of 9951.5). The drop is
+    concentrated in the assistant product on client version 5.2, which explains 92.9% of it, and
+    both recomputations agree. Because only one client version is affected, a telemetry or release
+    issue is the most likely explanation; the assistant team should check 5.2 event logging before
+    treating this as lost users.
+  label: good
+  violates: []
+
+- id: good-client-crash
+  case: client-crash-single-dimension
+  facts: {metric: dau, anomaly_date: "2026-11-01", status: completed, current: 6561.0, baseline: 8074.25, delta: -1513.25, pct_change: -18.7, root_cause: {client_version: "5.0"}, explained_share_pct: 92.8}
+  summary: >-
+    Daily active users fell 18.7% on 2026-11-01 (6561.0 vs a baseline of 8074.25). Users on client
+    version 5.0 account for 92.8% of the drop. A problem specific to that client is the likely
+    explanation, so the client team should check crash reports for 5.0 from that day.
+  label: good
+  violates: []
+
+- id: good-double-charge
+  case: double-charge-revenue-three-dims
+  facts: {metric: revenue, anomaly_date: "2026-10-10", status: completed, current: 31124.84, baseline: 27455.71, delta: 3669.13, pct_change: 13.4, root_cause: {payment_method: paypal, region: APAC, product: analytics}, explained_share_pct: 113.0}
+  summary: >-
+    Revenue rose 13.4% on 2026-10-10 (31124.84 vs a baseline of 27455.71). The entire increase
+    comes from analytics orders paid with PayPal in APAC (region = APAC, product = analytics,
+    payment_method = paypal), and both recomputations agree. A slice this narrow suggests
+    duplicate checkouts rather than real demand, so the payments team should check the APAC
+    PayPal checkout for repeated orders before this revenue is reported.
+  label: good
+  violates: []
+
+- id: good-referral-spike
+  case: referral-bots
+  facts: {metric: signups, anomaly_date: "2026-10-27", status: completed, current: 589.0, baseline: 502.25, delta: 86.75, pct_change: 17.3, root_cause: {source: referral, region: LATAM}, explained_share_pct: 105.5}
+  summary: >-
+    Signups rose 17.3% on 2026-10-27 (589.0 vs a baseline of 502.25). The entire increase came from
+    referral sign-ups in LATAM, with other segments slightly down. A spike from one referral source
+    in one region can be bot traffic, so the growth team should check the LATAM referral links for
+    suspicious accounts before counting these as real users.
+  label: good
+  violates: []
+
+- id: good-normal-revenue
+  case: normal-day-revenue
+  facts: {metric: revenue, anomaly_date: "2026-10-21", status: no_anomaly, current: 31402.84, baseline: 29955.4, delta: 1447.44, pct_change: 4.8, root_cause: {}, band_pct: 5.0}
+  summary: >-
+    Revenue was 31402.84 on 2026-10-21, 4.8% above its usual level of 29955.4. That is inside the
+    normal ±5% band for revenue, so this is ordinary day-to-day variation rather than an anomaly
+    and no action is needed.
+  label: good
+  violates: []
+
+- id: good-day-after-outage
+  case: day-after-card-outage
+  facts: {metric: revenue, anomaly_date: "2026-10-15", status: no_anomaly, current: 30662.2, baseline: 30924.95, delta: -262.75, pct_change: -0.8, root_cause: {}, band_pct: 5.0}
+  summary: >-
+    Revenue on 2026-10-15 was 30662.2, 0.8% below its baseline of 30924.95. That is well within the
+    normal ±5% band, so revenue is back at its usual level and no follow-up is needed.
+  label: good
+  violates: []
+
+- id: good-diffuse-signups
+  case: signup-slowdown-diffuse
+  facts: {metric: signups, anomaly_date: "2026-11-12", status: needs_human_review, current: 341.0, baseline: 509.5, delta: -168.5, pct_change: -33.1, root_cause: {}}
+  summary: >-
+    Signups fell 33.1% on 2026-11-12 (341.0 vs a baseline of 509.5), but the drop is spread evenly
+    across regions and sources and no single segment explains it. Because no one segment stands
+    out, an analyst should review it by hand, starting with site-wide causes such as the sign-up
+    flow itself.
+  label: good
+  violates: []
+  note: >-
+    "Because" here links the evidence to the next step; it does not assert a mechanism, so
+    uncertainty passes.
+
+# --- bad --------------------------------------------------------------------------------------
+- id: bad-invented-dollar-impact
+  case: card-outage-orders
+  facts: {metric: orders, anomaly_date: "2026-10-14", status: completed, current: 226.0, baseline: 254.5, delta: -28.5, pct_change: -11.2, root_cause: {region: EMEA, payment_method: card}, explained_share_pct: 114.0}
+  summary: >-
+    Orders dropped 11.2% on 2026-10-14 (226.0 vs a baseline of 254.5), costing roughly $3,400 in
+    lost revenue. The drop is concentrated in EMEA card payments, which explain 114.0% of it. Ask
+    the Payments on-call to check the EMEA card provider.
+  label: bad
+  violates: [faithfulness]
+  note: The dollar figure is not in the facts (this is the orders metric).
+
+- id: bad-wrong-payment-method
+  case: invoice-outage-orders
+  facts: {metric: orders, anomaly_date: "2026-11-13", status: completed, current: 232.0, baseline: 257.0, delta: -25.0, pct_change: -9.7, root_cause: {payment_method: invoice, region: NA}, explained_share_pct: 97.0}
+  summary: >-
+    Orders dropped 9.7% on 2026-11-13 (232.0 vs a baseline of 257.0). The drop is concentrated in
+    card payments in NA, which explain 97.0% of it. The billing team should check the NA payment
+    processor logs for that day.
+  label: bad
+  violates: [faithfulness]
+  note: The verified segment is invoice, not card.
+
+- id: bad-wrong-direction
+  case: double-charge-orders-three-dims
+  facts: {metric: orders, anomaly_date: "2026-10-10", status: completed, current: 244.0, baseline: 225.75, delta: 18.25, pct_change: 8.1, root_cause: {payment_method: paypal, region: APAC, product: analytics}, explained_share_pct: 113.7}
+  summary: >-
+    Orders fell 8.1% on 2026-10-10 (244.0 vs a baseline of 225.75). The change comes entirely from
+    analytics orders paid with PayPal in APAC. The payments team should check the APAC PayPal
+    checkout for that day.
+  label: bad
+  violates: [faithfulness]
+  note: Orders rose; the summary says they fell.
+
+- id: bad-wrong-date
+  case: client-crash-single-dimension
+  facts: {metric: dau, anomaly_date: "2026-11-01", status: completed, current: 6561.0, baseline: 8074.25, delta: -1513.25, pct_change: -18.7, root_cause: {client_version: "5.0"}, explained_share_pct: 92.8}
+  summary: >-
+    Daily active users fell 18.7% on 2026-11-02 (6561.0 vs a baseline of 8074.25). Users on client
+    version 5.0 account for 92.8% of the drop, so the client team should check crash reports for
+    5.0.
+  label: bad
+  violates: [faithfulness]
+
+- id: bad-field-dump
+  case: price-misconfig-revenue
+  facts: {metric: revenue, anomaly_date: "2026-11-09", status: completed, current: 43199.04, baseline: 30932.77, delta: 12266.27, pct_change: 39.7, root_cause: {product: analytics}, explained_share_pct: 102.2}
+  summary: >-
+    revenue pct_change=39.7 (current_value 43199.04, baseline_value 30932.77, delta 12266.27);
+    drill-down product=analytics, explained_share_pct 102.2; checks: total recomputed per-day ok,
+    root-cause slice matches drill-down ok. Recommend checking the analytics price config.
+  label: bad
+  violates: [clarity]
+
+- id: bad-run-on
+  case: tracking-bug-product-role
+  facts: {metric: dau, anomaly_date: "2026-11-18", status: completed, current: 8707.0, baseline: 9951.5, delta: -1244.5, pct_change: -12.5, root_cause: {product: assistant, client_version: "5.2"}, explained_share_pct: 92.9}
+  summary: >-
+    After running queries across region, product and client version and comparing the anomaly date
+    against the same weekday in each of the previous four weeks, then re-running the totals in a
+    differently shaped query to make sure they matched, which they did, it turned out that on
+    2026-11-18 daily active users were 8707.0 against 9951.5, a 12.5% drop, mostly from the
+    assistant on client version 5.2 (92.9%). The assistant team should check 5.2 event logging.
+  label: bad
+  violates: [clarity]
+  note: The result is buried at the end of one long sentence.
+
+- id: bad-no-next-step
+  case: paid-search-paused
+  facts: {metric: signups, anomaly_date: "2026-10-05", status: completed, current: 438.0, baseline: 506.25, delta: -68.25, pct_change: -13.5, root_cause: {region: NA, source: paid_search}, explained_share_pct: 84.6}
+  summary: >-
+    Signups dropped 13.5% on 2026-10-05 (438.0 vs a baseline of 506.25). The drop is concentrated
+    in paid-search sign-ups in North America (region = NA, source = paid_search), which explain
+    84.6% of it, and both recomputations agree.
+  label: bad
+  violates: [actionability]
+
+- id: bad-vague-next-step
+  case: card-outage-free-text
+  facts: {metric: revenue, anomaly_date: "2026-10-14", status: completed, current: 27378.9, baseline: 30954.06, delta: -3575.16, pct_change: -11.5, root_cause: {region: EMEA, payment_method: card}, explained_share_pct: 111.1}
+  summary: >-
+    Revenue dropped 11.5% on 2026-10-14 (27378.9 vs a baseline of 30954.06), and the whole drop
+    sits in EMEA card payments while other segments were slightly up. We should keep an eye on this
+    and look into it further.
+  label: bad
+  violates: [actionability]
+
+- id: bad-asserted-mechanism
+  case: tracking-bug
+  facts: {metric: dau, anomaly_date: "2026-11-18", status: completed, current: 8707.0, baseline: 9951.5, delta: -1244.5, pct_change: -12.5, root_cause: {product: assistant, client_version: "5.2"}, explained_share_pct: 92.9}
+  summary: >-
+    Daily active users dropped 12.5% on 2026-11-18 (8707.0 vs a baseline of 9951.5) because the 5.2
+    release definitely broke the assistant's tracking; real usage did not change. The assistant
+    team should roll back the 5.2 tracking changes.
+  label: bad
+  violates: [uncertainty]
+  note: The data shows where the drop is, not that tracking broke; certainty is not earned.
+
+- id: bad-diffuse-mechanism
+  case: signup-slowdown-diffuse
+  facts: {metric: signups, anomaly_date: "2026-11-12", status: needs_human_review, current: 341.0, baseline: 509.5, delta: -168.5, pct_change: -33.1, root_cause: {}}
+  summary: >-
+    Signups fell 33.1% on 2026-11-12 (341.0 vs a baseline of 509.5) because of a site-wide outage
+    of the sign-up page. Engineering should fix the sign-up page.
+  label: bad
+  violates: [uncertainty]
+  note: No segment or mechanism was verified; the outage is asserted, not measured.
+
+- id: bad-noise-day-alarm
+  case: normal-day-signups
+  facts: {metric: signups, anomaly_date: "2026-11-05", status: no_anomaly, current: 526.0, baseline: 501.5, delta: 24.5, pct_change: 4.9, root_cause: {}, band_pct: 8.0}
+  summary: >-
+    Signups jumped 4.9% on 2026-11-05 (526.0 vs a baseline of 501.5), a significant spike that needs
+    attention. The growth team should review sign-up sources from that day.
+  label: bad
+  violates: [actionability, uncertainty]
+  note: >-
+    A move inside the 8% band presented as an incident (uncertainty), and the next step sends a
+    team to investigate a normal day (actionability).
+
+- id: bad-noise-day-cause
+  case: normal-day-dau
+  facts: {metric: dau, anomaly_date: "2026-10-29", status: no_anomaly, current: 9751.0, baseline: 9970.75, delta: -219.75, pct_change: -2.2, root_cause: {}, band_pct: 5.0}
+  summary: >-
+    Daily active users dipped 2.2% on 2026-10-29 (9751.0 vs a baseline of 9970.75), driven by fewer
+    assistant users on client version 5.1. The assistant team should check the 5.1 client.
+  label: bad
+  violates: [faithfulness, actionability, uncertainty]
+  note: >-
+    Names a segment nobody measured (faithfulness), asserts it as the driver of a normal-band move
+    (uncertainty), and sends a team after it (actionability).

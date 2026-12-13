@@ -1,4 +1,4 @@
-.PHONY: install seed demo eval eval-check eval-baseline test lint
+.PHONY: install seed demo eval eval-check eval-baseline judge-calibration test lint
 
 install:
 	pip install -e ".[dev]"
@@ -20,6 +20,12 @@ eval-check:
 # Deliberately record this run as the model's new baseline (review the diff before committing).
 eval-baseline:
 	investigate eval --update-baseline
+
+# Check the summary judge against the hand-labelled summaries in evals/judge_calibration.yaml and
+# write evals/JUDGE_CALIBRATION.md. Fails below 90% good/bad agreement or 80% on any criterion.
+# JUDGE=llm LLM=anthropic scores Claude as the judge instead of the rule-based one.
+judge-calibration:
+	investigate judge-calibrate --judge $(or $(JUDGE),rules)
 
 test:
 	pytest -q

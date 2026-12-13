@@ -62,6 +62,7 @@ git clone https://github.com/shubham87in/agentic-anomaly-investigator && cd agen
 python -m venv .venv && source .venv/bin/activate
 make install
 make eval     # runs the golden cases, writes evals/REPORT.md, and unlocks the publish gate
+make judge-calibration  # checks the summary judge against hand-labelled summaries
 make demo     # investigates the 2026-10-14 drop and prints the full agent trace
 ```
 
@@ -133,6 +134,24 @@ Results with the mock LLM ([evals/REPORT.md](evals/REPORT.md)): 35/35, 100% over
 
 The CLI won't publish a result unless the last eval run (`evals/latest.json`) met 90%.
 
+### Summary judge
+
+Getting the root cause right is not the same as writing a useful summary, so summaries are also graded by an LLM-as-judge against a written rubric, [evals/JUDGE_RUBRIC.md](evals/JUDGE_RUBRIC.md). It scores four criteria from 1 to 5 (3 or more passes; good means all four pass):
+
+| Criterion | Fails when the summary... |
+|---|---|
+| faithfulness | cites a number, segment, date or direction that isn't in the verified facts |
+| clarity | buries the result, dumps field names or SQL, or runs on |
+| actionability | has no next step, a vague one ("keep an eye on it"), or one that doesn't fit (investigating a normal day) |
+| uncertainty | asserts a mechanism the data didn't show ("because the release broke tracking"), uses certainty words, or treats a normal-band move as an incident |
+
+- **Real judge** (`LLMJudge` in `judge.py`): sends the rubric file verbatim as the system prompt with `{summary, facts}`, and parses per-criterion scores and rationales from JSON (tolerates prose and code fences, rejects missing criteria or scores outside 1-5, retries once with the parse error). Tested with a fake LLM; it has not been run against Claude in this repo yet.
+- **Rule-based judge** (`RuleJudge`) for tests and CI: the same rubric as code. Faithfulness reuses the harness's numbers check and the groundedness guardrail; the other criteria are keyword heuristics. It never reads the labels.
+
+**Calibration.** [evals/judge_calibration.yaml](evals/judge_calibration.yaml) holds 21 hand-written summaries (9 good, 12 bad), each grounded in a golden case with the facts from an actual run (a test re-runs the investigator to check them). Bad ones list the criteria they violate; every criterion is violated at least twice. `make judge-calibration` writes [evals/JUDGE_CALIBRATION.md](evals/JUDGE_CALIBRATION.md). The rule-based judge agrees with the good/bad labels on 20 of 21 (95%, Cohen's kappa 0.90); per criterion: faithfulness 95%, clarity 100%, actionability 90%, uncertainty 95%. The four disagreements are listed in the report and left in place rather than tuned away: "because" used as a connective flagged as a causal claim, "drill-down" read as a direction word, and two noise-day summaries whose next step is specific but shouldn't exist (the rules can't tell that a step is inappropriate). CI fails if agreement drops below 90% overall or 80% on any criterion. With a key, `JUDGE=llm LLM=anthropic make judge-calibration` calibrates Claude as the judge, and the `eval-real-model` workflow does this (report only, no floor yet).
+
+**On eval runs.** Each eval result row now stores the `summary`, and `investigate eval` judges it (`--judge rules|llm|none`, default `rules`). The scores appear in the report under "Summary quality" and are **not gated**. With the mock LLM all 14 summaries pass faithfulness, clarity and uncertainty and all 14 fail actionability: the summarizer prompt never asks for a next step, and the mock's summaries come from one template, so the scores are uniform. That gap is a finding, not something to gate on until the summarizer is changed.
+
 ## Design decisions
 
 - **Same weekday baseline** (previous 4 weeks), so a normal Monday isn't flagged against a weekend-heavy average.
@@ -156,8 +175,10 @@ src/anomaly_investigator/
   sops.py         runbook retrieval
   warehouse.py    synthetic Nimbus data (SQLite) + Snowflake backend
   evals.py        golden-case scoring, report, baseline comparison
+  judge.py        LLM-as-judge for summaries (rubric, rule-based judge, calibration)
 sops/             human-written runbooks the agents follow
-evals/            golden cases, latest report, per-model baselines (evals/baselines/)
+evals/            golden cases, latest report, per-model baselines (evals/baselines/),
+                  judge rubric, labelled calibration set and calibration report
 ```
 
 ## Roadmap

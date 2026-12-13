@@ -166,8 +166,19 @@ def groundedness_problems(
     allowed_dates: list[date],
 ) -> list[str]:
     """Entities named in ``text`` that the verified finding does not support."""
+    return entity_problems(text, finding.root_cause, finding.anomaly_date.year, vocabulary, allowed_dates)
+
+
+def entity_problems(
+    text: str,
+    root: dict[str, str],
+    year: int,
+    vocabulary: dict[str, set[str]],
+    allowed_dates: list[date],
+) -> list[str]:
+    """Dimension values, ``dimension = value`` pairs and dates in ``text`` outside ``root`` and
+    ``allowed_dates``. Also used by the rule-based summary judge, which has facts, not a Finding."""
     problems: list[str] = []
-    root = finding.root_cause
     for dim, values in vocabulary.items():
         for value in sorted(values):
             if root.get(dim) == value:
@@ -179,7 +190,7 @@ def groundedness_problems(
         for dim, value in re.findall(rf"\b({dims})\s*[=:]\s*['\"]?([\w.-]*\w)", text):
             if root.get(dim) != value and f"{dim}={value}" not in problems:
                 problems.append(f"{dim}={value}")
-    for d in _dates_named(text, finding.anomaly_date.year):
+    for d in _dates_named(text, year):
         if d not in allowed_dates and f"date {d}" not in problems:
             problems.append(f"date {d}")
     return problems
