@@ -117,8 +117,10 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def run_evals(investigator: Investigator, cases_path: Path, out_dir: Path, judge: Judge | None = None) -> dict:
-    cases = load_cases(cases_path)
+def score_cases(
+    investigator: Investigator, cases: list[dict[str, Any]], judge: Judge | None = None
+) -> list[dict[str, Any]]:
+    """Run and score every case; writes nothing (``run_evals`` and the model comparison share it)."""
     # Evals must not depend on (or pollute) production memory, and must not be gated by themselves.
     investigator.memory = CaseMemory()
     investigator.s = replace(investigator.s, eval_gate=None)
@@ -128,9 +130,14 @@ def run_evals(investigator: Investigator, cases_path: Path, out_dir: Path, judge
             result: InvestigationResult | None = investigator.run(AnomalyRequest(**case["request"]))
             error = None
         # A provider, network or malformed-output error fails that case, not the whole run.
-        except (OSError, ValueError, KeyError, TypeError) as exc:
+        except (OSError, ValueError, LookupError, TypeError) as exc:
             result, error = None, f"{type(exc).__name__}: {exc}"
         rows.append(_row(case, result, error, judge))
+    return rows
+
+
+def run_evals(investigator: Investigator, cases_path: Path, out_dir: Path, judge: Judge | None = None) -> dict:
+    rows = score_cases(investigator, load_cases(cases_path), judge)
     llm = getattr(investigator.llm, "name", "unknown")
     report = {
         **summarize(rows),

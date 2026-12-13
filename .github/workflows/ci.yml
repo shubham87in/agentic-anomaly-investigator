@@ -39,6 +39,14 @@ jobs:
       - name: Judge calibration gate (rule-based judge vs hand labels)
         if: always()
         run: make judge-calibration
+      # Smoke test of the model-comparison runner. No API keys in CI, so only the mock runs and the
+      # Anthropic model must show up as skipped. Written to RUNNER_TEMP and not diffed: latency
+      # numbers change on every run.
+      - name: Model comparison runs (mock only; no API keys in CI)
+        if: always()
+        run: |
+          investigate compare --models mock,anthropic:claude-sonnet-5-5 --out "$RUNNER_TEMP/compare"
+          grep -q "skipped: no key" "$RUNNER_TEMP/compare/COMPARISON.md"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -47,3 +55,4 @@ jobs:
             evals/REPORT.md
             evals/latest.json
             evals/JUDGE_CALIBRATION.md
+            ${{ runner.temp }}/compare/COMPARISON.md

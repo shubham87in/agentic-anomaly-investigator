@@ -1,4 +1,4 @@
-"""Command line: seed the demo warehouse, investigate an anomaly, or run the eval suite."""
+"""Command line: seed the demo warehouse, investigate an anomaly, run the eval suite or compare models."""
 
 from __future__ import annotations
 
@@ -9,9 +9,10 @@ import sys
 from datetime import date
 from pathlib import Path
 
+from .compare import DEFAULT_MODELS, compare, write_report
 from .evals import baseline_from_report, baseline_path, compare_to_baseline, report_name, run_evals
 from .judge import CRITERIA, Judge, LLMJudge, RuleJudge, calibration_report_name, run_calibration
-from .llm import LLM, AnthropicLLM, MockLLM
+from .llm import LLM, make_llm, parse_spec
 from .memory import CaseMemory
 from .models import AnomalyRequest
 from .sops import load_sops
@@ -21,8 +22,17 @@ from .warehouse import SnowflakeWarehouse, SQLiteWarehouse, Warehouse, seed
 DB = Path(os.environ.get("NIMBUS_DB", "data/nimbus.db"))
 
 
-def _llm(name: str) -> LLM:
-    return AnthropicLLM() if name == "anthropic" else MockLLM()
+def _llm(spec: str) -> LLM:
+    """``mock``, ``anthropic[:model]``, ``openai[:model]`` or ``gemini[:model]``."""
+    return make_llm(spec)
+
+
+def _spec(value: str) -> str:
+    try:
+        parse_spec(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+    return value.strip()
 
 
 def _judge(kind: str, llm_name: str) -> Judge | None:
@@ -42,7 +52,12 @@ def _warehouse(name: str) -> Warehouse:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="investigate")
-    p.add_argument("--llm", choices=["mock", "anthropic"], default=os.environ.get("LLM", "mock"))
+    p.add_argument(
+        "--llm",
+        type=_spec,
+        default=os.environ.get("LLM", "mock"),
+        help="mock (default), anthropic[:model], openai[:model] or gemini[:model]; env LLM",
+    )
     p.add_argument("--warehouse", choices=["sqlite", "snowflake"], default="sqlite")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("seed", help="(Re)create the local demo warehouse")
@@ -79,10 +94,22 @@ def main(argv: list[str] | None = None) -> int:
     jc.add_argument(
         "--min-criterion-agreement", type=float, default=0.8, help="Floor on pass/fail agreement for each criterion"
     )
+    cmp = sub.add_parser("compare", help="Run the golden cases across models: accuracy, cost, p50/p95 latency")
+    cmp.add_argument(
+        "--models",
+        default=os.environ.get("MODELS") or DEFAULT_MODELS,
+        help="comma-separated specs (mock, anthropic:<model>, openai:<model>, gemini:<model>); "
+        "models whose API key isn't set are listed as skipped",
+    )
+    cmp.add_argument("--cases", type=Path, default=Path("evals/golden_cases.yaml"))
+    cmp.add_argument("--prices", type=Path, default=Path("evals/prices.yaml"))
+    cmp.add_argument("--out", type=Path, default=Path("evals"), help="Where COMPARISON.md and comparison.json go")
     args = p.parse_args(argv)
 
     if args.cmd == "judge-calibrate":
         return _judge_calibrate(args)
+    if args.cmd == "compare":
+        return _compare(args)
 
     if args.cmd == "seed":
         print(f"Seeded {seed(DB)}")
@@ -131,6 +158,22 @@ def _judge_calibrate(args: argparse.Namespace) -> int:
             print(f"FAIL: {c} agreement is below the {args.min_criterion_agreement:.0%} floor")
             code = 1
     return code
+
+
+def _compare(args: argparse.Namespace) -> int:
+    wh, sops = _warehouse(args.warehouse), load_sops(Path("sops"))
+
+    def factory(llm: LLM) -> Investigator:
+        # In-memory case memory and no publish gate, exactly as in ``make eval``.
+        return Investigator(llm, wh, sops, memory=CaseMemory())
+
+    report = compare(args.models.split(","), factory, args.cases, args.prices)
+    path = write_report(report, args.out)
+    for m in report["models"]:
+        summary = f"accuracy {m['accuracy']:.0%}" if m["status"] == "run" else f"{m['status']}: {m['reason']}"
+        print(f"{m['model']}: {summary}")
+    print(f"-> {path}")
+    return 1 if any(m["status"] == "error" for m in report["models"]) else 0
 
 
 def _eval(inv: Investigator, args: argparse.Namespace) -> int:

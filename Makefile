@@ -1,4 +1,4 @@
-.PHONY: install seed demo eval eval-check eval-baseline judge-calibration test lint
+.PHONY: install seed demo eval eval-check eval-baseline judge-calibration compare test lint
 
 install:
 	pip install -e ".[dev]"
@@ -26,6 +26,13 @@ eval-baseline:
 # JUDGE=llm LLM=anthropic scores Claude as the judge instead of the rule-based one.
 judge-calibration:
 	investigate judge-calibrate --judge $(or $(JUDGE),rules)
+
+# Same golden cases across models: accuracy, cost per run, p50/p95 model-call latency, summary quality.
+# Models whose API key isn't set are listed as skipped, with no numbers. Writes evals/COMPARISON.md and
+# evals/comparison.json only (never evals/latest.json, the publish gate). Prices: evals/prices.yaml.
+# e.g. make compare MODELS=mock,anthropic:claude-sonnet-5-5,openai:gpt-5,gemini:gemini-2.5-pro
+compare:
+	investigate compare $(if $(MODELS),--models $(MODELS),)
 
 test:
 	pytest -q
