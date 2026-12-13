@@ -19,6 +19,17 @@
 | noise-day | 7 | 100% |
 | single-dimension | 2 | 100% |
 
+## Summary quality (judge: `rules`, informational, not gated)
+
+0 of 14 summaries judged good on all four criteria of [JUDGE_RUBRIC.md](JUDGE_RUBRIC.md).
+
+| Criterion | Pass rate | Mean score (1-5) |
+|---|---|---|
+| faithfulness | 100% | 5.0 |
+| clarity | 100% | 5.0 |
+| actionability | 0% | 2.0 |
+| uncertainty | 100% | 5.0 |
+
 | Case | Tags | Result | Expected | Status | Steps | Note |
 |---|---|---|---|---|---|---|
 | card-outage-revenue | incident, multi-dimension | ✅ | completed | completed | 19 | ok |

@@ -18,6 +18,7 @@ from typing import Any
 
 import yaml
 
+from .judge import Judge, judge_result, summarize_judgements
 from .memory import CaseMemory
 from .models import AnomalyRequest, InvestigationResult
 from .supervisor import Investigator
@@ -71,7 +72,12 @@ def _ratio(passed: list[bool]) -> float | None:
     return round(sum(passed) / len(passed), 3) if passed else None
 
 
-def _row(case: dict[str, Any], result: InvestigationResult | None, error: str | None) -> dict[str, Any]:
+def _row(
+    case: dict[str, Any],
+    result: InvestigationResult | None,
+    error: str | None,
+    judge: Judge | None = None,
+) -> dict[str, Any]:
     expect = case["expect"]
     if result is None:
         passed, note, status, steps, cause = False, f"error: {error}", "error", 0, None
@@ -90,6 +96,10 @@ def _row(case: dict[str, Any], result: InvestigationResult | None, error: str | 
         "status_ok": status == expect["status"],
         "root_cause_ok": None if want_cause is None else cause == want_cause,
         "steps": steps,
+        # The user-facing summary (None when the run produced none) and, when a judge ran, its
+        # verdict on it. Informational: neither feeds the gated metrics.
+        "summary": result.summary if result else None,
+        "judge": judge_result(judge, result) if judge and result else None,
     }
 
 
@@ -107,7 +117,7 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def run_evals(investigator: Investigator, cases_path: Path, out_dir: Path) -> dict:
+def run_evals(investigator: Investigator, cases_path: Path, out_dir: Path, judge: Judge | None = None) -> dict:
     cases = load_cases(cases_path)
     # Evals must not depend on (or pollute) production memory, and must not be gated by themselves.
     investigator.memory = CaseMemory()
@@ -120,12 +130,13 @@ def run_evals(investigator: Investigator, cases_path: Path, out_dir: Path) -> di
         # A provider, network or malformed-output error fails that case, not the whole run.
         except (OSError, ValueError, KeyError, TypeError) as exc:
             result, error = None, f"{type(exc).__name__}: {exc}"
-        rows.append(_row(case, result, error))
+        rows.append(_row(case, result, error, judge))
     llm = getattr(investigator.llm, "name", "unknown")
     report = {
         **summarize(rows),
         "llm": llm,
         "run_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "summary_judge": summarize_judgements(rows, judge.name) if judge else None,
         "results": rows,
     }
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -155,6 +166,19 @@ def render_markdown(report: dict[str, Any]) -> str:
     for tag, acc in report["by_tag"].items():
         n = sum(tag in r["tags"] for r in report["results"])
         lines.append(f"| {tag} | {n} | {_pct(acc)} |")
+    sj = report.get("summary_judge")
+    if sj:
+        lines += [
+            "",
+            f"## Summary quality (judge: `{sj['judge']}`, informational, not gated)",
+            "",
+            f"{sj['good']} of {sj['summaries']} summaries judged good on all four criteria of "
+            "[JUDGE_RUBRIC.md](JUDGE_RUBRIC.md)" + (f"; {sj['errors']} judge errors" if sj["errors"] else "") + ".",
+            "",
+            "| Criterion | Pass rate | Mean score (1-5) |",
+            "|---|---|---|",
+        ]
+        lines += [f"| {c} | {_pct(sj['pass_rate'][c])} | {sj['mean_score'][c]} |" for c in sj["pass_rate"]]
     lines += ["", "| Case | Tags | Result | Expected | Status | Steps | Note |", "|---|---|---|---|---|---|---|"]
     lines += [
         f"| {r['id']} | {', '.join(r['tags'])} | {'✅' if r['passed'] else '❌'} | {r['expected_status']} "
