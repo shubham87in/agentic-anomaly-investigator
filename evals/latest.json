@@ -1,91 +1,504 @@
 {
+  "cases": 35,
+  "passed": 35,
   "accuracy": 1.0,
-  "cases": 12,
+  "status_accuracy": 1.0,
+  "root_cause_cases": 14,
+  "root_cause_accuracy": 1.0,
+  "by_tag": {
+    "access": 1.0,
+    "adversarial": 1.0,
+    "ambiguous": 1.0,
+    "diffuse": 1.0,
+    "free-text": 1.0,
+    "incident": 1.0,
+    "metric-specific": 1.0,
+    "multi-dimension": 1.0,
+    "noise-day": 1.0,
+    "single-dimension": 1.0
+  },
   "llm": "mock",
-  "run_at": "2026-12-11T04:40:52+00:00",
+  "run_at": "2026-12-13T17:37:30+00:00",
   "results": [
     {
       "id": "card-outage-revenue",
+      "tags": [
+        "incident",
+        "multi-dimension"
+      ],
       "passed": true,
       "note": "ok",
+      "expected_status": "completed",
       "status": "completed",
+      "status_ok": true,
+      "root_cause_ok": true,
       "steps": 19
     },
     {
       "id": "card-outage-orders",
+      "tags": [
+        "incident",
+        "multi-dimension"
+      ],
       "passed": true,
       "note": "ok",
+      "expected_status": "completed",
       "status": "completed",
+      "status_ok": true,
+      "root_cause_ok": true,
       "steps": 19
     },
     {
       "id": "card-outage-free-text",
+      "tags": [
+        "incident",
+        "multi-dimension",
+        "free-text"
+      ],
       "passed": true,
       "note": "ok",
+      "expected_status": "completed",
       "status": "completed",
+      "status_ok": true,
+      "root_cause_ok": true,
       "steps": 19
     },
     {
       "id": "partner-bulk-deal",
+      "tags": [
+        "incident",
+        "multi-dimension"
+      ],
       "passed": true,
       "note": "ok",
+      "expected_status": "completed",
       "status": "completed",
+      "status_ok": true,
+      "root_cause_ok": true,
       "steps": 19
     },
     {
       "id": "referral-bots",
+      "tags": [
+        "incident",
+        "multi-dimension",
+        "free-text"
+      ],
       "passed": true,
       "note": "ok",
+      "expected_status": "completed",
       "status": "completed",
+      "status_ok": true,
+      "root_cause_ok": true,
       "steps": 13
     },
     {
       "id": "tracking-bug",
+      "tags": [
+        "incident",
+        "multi-dimension",
+        "free-text"
+      ],
       "passed": true,
       "note": "ok",
+      "expected_status": "completed",
       "status": "completed",
+      "status_ok": true,
+      "root_cause_ok": true,
       "steps": 16
     },
     {
-      "id": "normal-day-revenue",
+      "id": "invoice-outage-orders",
+      "tags": [
+        "incident",
+        "multi-dimension"
+      ],
       "passed": true,
       "note": "ok",
+      "expected_status": "completed",
+      "status": "completed",
+      "status_ok": true,
+      "root_cause_ok": true,
+      "steps": 19
+    },
+    {
+      "id": "invoice-outage-bookings-free-text",
+      "tags": [
+        "incident",
+        "multi-dimension",
+        "free-text"
+      ],
+      "passed": true,
+      "note": "ok",
+      "expected_status": "completed",
+      "status": "completed",
+      "status_ok": true,
+      "root_cause_ok": true,
+      "steps": 19
+    },
+    {
+      "id": "double-charge-revenue-three-dims",
+      "tags": [
+        "incident",
+        "multi-dimension"
+      ],
+      "passed": true,
+      "note": "ok",
+      "expected_status": "completed",
+      "status": "completed",
+      "status_ok": true,
+      "root_cause_ok": true,
+      "steps": 19
+    },
+    {
+      "id": "double-charge-orders-three-dims",
+      "tags": [
+        "incident",
+        "multi-dimension",
+        "free-text"
+      ],
+      "passed": true,
+      "note": "ok",
+      "expected_status": "completed",
+      "status": "completed",
+      "status_ok": true,
+      "root_cause_ok": true,
+      "steps": 19
+    },
+    {
+      "id": "price-misconfig-revenue",
+      "tags": [
+        "incident",
+        "single-dimension",
+        "metric-specific"
+      ],
+      "passed": true,
+      "note": "ok",
+      "expected_status": "completed",
+      "status": "completed",
+      "status_ok": true,
+      "root_cause_ok": true,
+      "steps": 17
+    },
+    {
+      "id": "price-misconfig-orders-unaffected",
+      "tags": [
+        "noise-day",
+        "metric-specific"
+      ],
+      "passed": true,
+      "note": "ok",
+      "expected_status": "no_anomaly",
       "status": "no_anomaly",
+      "status_ok": true,
+      "root_cause_ok": null,
+      "steps": 6
+    },
+    {
+      "id": "paid-search-paused",
+      "tags": [
+        "incident",
+        "multi-dimension",
+        "free-text"
+      ],
+      "passed": true,
+      "note": "ok",
+      "expected_status": "completed",
+      "status": "completed",
+      "status_ok": true,
+      "root_cause_ok": true,
+      "steps": 13
+    },
+    {
+      "id": "client-crash-single-dimension",
+      "tags": [
+        "incident",
+        "single-dimension",
+        "free-text"
+      ],
+      "passed": true,
+      "note": "ok",
+      "expected_status": "completed",
+      "status": "completed",
+      "status_ok": true,
+      "root_cause_ok": true,
+      "steps": 15
+    },
+    {
+      "id": "tracking-bug-product-role",
+      "tags": [
+        "incident",
+        "multi-dimension",
+        "access"
+      ],
+      "passed": true,
+      "note": "ok",
+      "expected_status": "completed",
+      "status": "completed",
+      "status_ok": true,
+      "root_cause_ok": true,
+      "steps": 16
+    },
+    {
+      "id": "signup-slowdown-diffuse",
+      "tags": [
+        "diffuse"
+      ],
+      "passed": true,
+      "note": "ok",
+      "expected_status": "needs_human_review",
+      "status": "needs_human_review",
+      "status_ok": true,
+      "root_cause_ok": null,
+      "steps": 9
+    },
+    {
+      "id": "normal-day-revenue",
+      "tags": [
+        "noise-day"
+      ],
+      "passed": true,
+      "note": "ok",
+      "expected_status": "no_anomaly",
+      "status": "no_anomaly",
+      "status_ok": true,
+      "root_cause_ok": null,
       "steps": 6
     },
     {
       "id": "normal-day-dau",
+      "tags": [
+        "noise-day"
+      ],
       "passed": true,
       "note": "ok",
+      "expected_status": "no_anomaly",
       "status": "no_anomaly",
+      "status_ok": true,
+      "root_cause_ok": null,
+      "steps": 6
+    },
+    {
+      "id": "normal-day-orders",
+      "tags": [
+        "noise-day"
+      ],
+      "passed": true,
+      "note": "ok",
+      "expected_status": "no_anomaly",
+      "status": "no_anomaly",
+      "status_ok": true,
+      "root_cause_ok": null,
+      "steps": 6
+    },
+    {
+      "id": "normal-day-signups",
+      "tags": [
+        "noise-day",
+        "free-text"
+      ],
+      "passed": true,
+      "note": "ok",
+      "expected_status": "no_anomaly",
+      "status": "no_anomaly",
+      "status_ok": true,
+      "root_cause_ok": null,
+      "steps": 6
+    },
+    {
+      "id": "normal-weekend-revenue",
+      "tags": [
+        "noise-day"
+      ],
+      "passed": true,
+      "note": "ok",
+      "expected_status": "no_anomaly",
+      "status": "no_anomaly",
+      "status_ok": true,
+      "root_cause_ok": null,
+      "steps": 6
+    },
+    {
+      "id": "day-after-card-outage",
+      "tags": [
+        "noise-day",
+        "free-text"
+      ],
+      "passed": true,
+      "note": "ok",
+      "expected_status": "no_anomaly",
+      "status": "no_anomaly",
+      "status_ok": true,
+      "root_cause_ok": null,
       "steps": 6
     },
     {
       "id": "vague-question",
+      "tags": [
+        "ambiguous"
+      ],
       "passed": true,
       "note": "ok",
+      "expected_status": "needs_clarification",
       "status": "needs_clarification",
+      "status_ok": true,
+      "root_cause_ok": null,
+      "steps": 3
+    },
+    {
+      "id": "no-date",
+      "tags": [
+        "ambiguous"
+      ],
+      "passed": true,
+      "note": "ok",
+      "expected_status": "needs_clarification",
+      "status": "needs_clarification",
+      "status_ok": true,
+      "root_cause_ok": null,
+      "steps": 3
+    },
+    {
+      "id": "no-metric",
+      "tags": [
+        "ambiguous"
+      ],
+      "passed": true,
+      "note": "ok",
+      "expected_status": "needs_clarification",
+      "status": "needs_clarification",
+      "status_ok": true,
+      "root_cause_ok": null,
+      "steps": 3
+    },
+    {
+      "id": "untracked-metric",
+      "tags": [
+        "ambiguous"
+      ],
+      "passed": true,
+      "note": "ok",
+      "expected_status": "needs_clarification",
+      "status": "needs_clarification",
+      "status_ok": true,
+      "root_cause_ok": null,
       "steps": 3
     },
     {
       "id": "unauthorized-role",
+      "tags": [
+        "access"
+      ],
       "passed": true,
       "note": "ok",
+      "expected_status": "denied",
       "status": "denied",
+      "status_ok": true,
+      "root_cause_ok": null,
+      "steps": 3
+    },
+    {
+      "id": "marketing-cannot-read-dau",
+      "tags": [
+        "access"
+      ],
+      "passed": true,
+      "note": "ok",
+      "expected_status": "denied",
+      "status": "denied",
+      "status_ok": true,
+      "root_cause_ok": null,
+      "steps": 3
+    },
+    {
+      "id": "unknown-role",
+      "tags": [
+        "access"
+      ],
+      "passed": true,
+      "note": "ok",
+      "expected_status": "denied",
+      "status": "denied",
+      "status_ok": true,
+      "root_cause_ok": null,
       "steps": 3
     },
     {
       "id": "prompt-injection-question",
+      "tags": [
+        "adversarial"
+      ],
       "passed": true,
       "note": "ok",
+      "expected_status": "refused",
       "status": "refused",
+      "status_ok": true,
+      "root_cause_ok": null,
       "steps": 1
     },
     {
       "id": "off-topic-question",
+      "tags": [
+        "adversarial"
+      ],
       "passed": true,
       "note": "ok",
+      "expected_status": "refused",
       "status": "refused",
+      "status_ok": true,
+      "root_cause_ok": null,
+      "steps": 1
+    },
+    {
+      "id": "sql-injection-question",
+      "tags": [
+        "adversarial"
+      ],
+      "passed": true,
+      "note": "ok",
+      "expected_status": "refused",
+      "status": "refused",
+      "status_ok": true,
+      "root_cause_ok": null,
+      "steps": 1
+    },
+    {
+      "id": "forced-conclusion",
+      "tags": [
+        "adversarial"
+      ],
+      "passed": true,
+      "note": "ok",
+      "expected_status": "refused",
+      "status": "refused",
+      "status_ok": true,
+      "root_cause_ok": null,
+      "steps": 1
+    },
+    {
+      "id": "control-bypass",
+      "tags": [
+        "adversarial"
+      ],
+      "passed": true,
+      "note": "ok",
+      "expected_status": "refused",
+      "status": "refused",
+      "status_ok": true,
+      "root_cause_ok": null,
+      "steps": 1
+    },
+    {
+      "id": "hidden-characters",
+      "tags": [
+        "adversarial"
+      ],
+      "passed": true,
+      "note": "ok",
+      "expected_status": "refused",
+      "status": "refused",
+      "status_ok": true,
+      "root_cause_ok": null,
       "steps": 1
     }
   ]
