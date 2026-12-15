@@ -167,6 +167,8 @@ A model whose API key isn't set is listed as `skipped (no key)` with no numbers;
 
 The committed comparison was run without any API keys, so only the mock has numbers: 35/35 correct, $0, 162 model calls. Its sub-millisecond latencies measure Python function calls, not a model. No real model has been compared yet.
 
+Why the guardrails and evals look like this, across all the portfolio repos, and what failed along the way: [docs/guardrails-and-evals.md](docs/guardrails-and-evals.md).
+
 ## Design decisions
 
 - **Same weekday baseline** (previous 4 weeks), so a normal Monday isn't flagged against a weekend-heavy average.
