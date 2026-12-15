@@ -24,7 +24,7 @@ DB = Path(os.environ.get("NIMBUS_DB", "data/nimbus.db"))
 
 
 def _llm(spec: str) -> LLM:
-    """``mock``, ``anthropic[:model]``, ``openai[:model]`` or ``gemini[:model]``."""
+    """``mock``, ``anthropic[:model]``, ``openai[:model]``, ``gemini[:model]`` or ``cortex[:model]``."""
     return make_llm(spec)
 
 
@@ -57,7 +57,8 @@ def main(argv: list[str] | None = None) -> int:
         "--llm",
         type=_spec,
         default=os.environ.get("LLM", "mock"),
-        help="mock (default), anthropic[:model], openai[:model] or gemini[:model]; env LLM",
+        help="mock (default), anthropic[:model], openai[:model], gemini[:model] or cortex[:model] "
+        "(Snowflake Cortex AI_COMPLETE); env LLM",
     )
     p.add_argument("--warehouse", choices=["sqlite", "snowflake"], default="sqlite")
     p.add_argument(
