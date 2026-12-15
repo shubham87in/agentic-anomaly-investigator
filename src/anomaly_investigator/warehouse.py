@@ -206,24 +206,33 @@ class SQLiteWarehouse:
             con.close()
 
 
+def connect_snowflake(role: str | None = None) -> Any:
+    """Open a Snowflake connection from the ``SNOWFLAKE_*`` environment variables.
+
+    Shared by the warehouse backend and the Cortex LLM provider. ``role`` overrides
+    ``SNOWFLAKE_ROLE`` (the Cortex provider uses ``SNOWFLAKE_CORTEX_ROLE`` when it is set).
+    """
+    import snowflake.connector  # optional dependency: pip install '.[snowflake]'
+
+    return snowflake.connector.connect(
+        account=os.environ["SNOWFLAKE_ACCOUNT"],
+        user=os.environ["SNOWFLAKE_USER"],
+        authenticator=os.environ.get("SNOWFLAKE_AUTHENTICATOR", "snowflake"),
+        password=os.environ.get("SNOWFLAKE_PASSWORD"),
+        role=role or os.environ.get("SNOWFLAKE_ROLE", "ANOMALY_AGENT_RO"),
+        warehouse=os.environ.get("SNOWFLAKE_WAREHOUSE"),
+        database=os.environ.get("SNOWFLAKE_DATABASE"),
+        schema=os.environ.get("SNOWFLAKE_SCHEMA"),
+    )
+
+
 class SnowflakeWarehouse:
     """Same interface on Snowflake. Use a role that only has SELECT on the metric tables."""
 
     dialect = "snowflake"
 
     def __init__(self) -> None:
-        import snowflake.connector  # optional dependency: pip install '.[snowflake]'
-
-        self._con = snowflake.connector.connect(
-            account=os.environ["SNOWFLAKE_ACCOUNT"],
-            user=os.environ["SNOWFLAKE_USER"],
-            authenticator=os.environ.get("SNOWFLAKE_AUTHENTICATOR", "snowflake"),
-            password=os.environ.get("SNOWFLAKE_PASSWORD"),
-            role=os.environ.get("SNOWFLAKE_ROLE", "ANOMALY_AGENT_RO"),
-            warehouse=os.environ.get("SNOWFLAKE_WAREHOUSE"),
-            database=os.environ.get("SNOWFLAKE_DATABASE"),
-            schema=os.environ.get("SNOWFLAKE_SCHEMA"),
-        )
+        self._con = connect_snowflake()
 
     def query(self, sql: str) -> list[dict[str, Any]]:
         cur = self._con.cursor()
