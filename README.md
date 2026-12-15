@@ -73,9 +73,31 @@ export LLM=anthropic ANTHROPIC_API_KEY=...
 investigate ask "Active users fell on 2026-11-18" --trace
 ```
 
-`LLM` (or `--llm`) takes a spec: `mock`, `anthropic[:model]`, `openai[:model]` or `gemini[:model]`, e.g. `LLM=openai:gpt-5-mini` with `OPENAI_API_KEY`, or `LLM=gemini` with `GEMINI_API_KEY`. Default models are overridable with `ANTHROPIC_MODEL`, `OPENAI_MODEL` and `GEMINI_MODEL`.
+`LLM` (or `--llm`) takes a spec: `mock`, `anthropic[:model]`, `openai[:model]`, `gemini[:model]` or `cortex[:model]` (Snowflake Cortex, [below](#snowflake-cortex-provider)), e.g. `LLM=openai:gpt-5-mini` with `OPENAI_API_KEY`, or `LLM=gemini` with `GEMINI_API_KEY`. Default models are overridable with `ANTHROPIC_MODEL`, `OPENAI_MODEL` and `GEMINI_MODEL`.
 
 To run against Snowflake, install `.[snowflake]`, fill in `.env.example`, load the same three tables, and pass `--warehouse snowflake`. Use a role that only has `SELECT` on those tables.
+
+## Snowflake Cortex provider
+
+`LLM=cortex` (or `cortex:<model>`) runs every model call as a Snowflake Cortex [`AI_COMPLETE`](https://docs.snowflake.com/en/sql-reference/functions/ai_complete) statement through a warehouse connection instead of an HTTP API ([cortex.py](src/anomaly_investigator/cortex.py)). It implements the same `complete(task, system, payload)` interface as the other providers, so the clarifier, planner, SQL writer, summarizer, judge, guardrails, eval gate, model comparison and tracing all work unchanged.
+
+```bash
+pip install -e ".[snowflake]"
+export SNOWFLAKE_ACCOUNT=... SNOWFLAKE_USER=... SNOWFLAKE_WAREHOUSE=...   # same variables as the warehouse backend
+investigate --llm cortex:claude-sonnet-4-5 --warehouse snowflake ask "Why did sales look weird on 2026-10-14?" --trace
+```
+
+How it works: each call is one `SELECT AI_COMPLETE(model => %s, prompt => %s, model_parameters => {'temperature': 0, 'max_tokens': 2000}, show_details => TRUE)`. The model name and prompt are bound parameters, so text in a question or SOP can't alter the statement. `AI_COMPLETE` takes a single prompt string, so the system prompt goes first and the JSON payload follows in an `<input>` block. With `show_details`, Cortex returns the reply and token counts, which feed `last_usage` like the HTTP providers. Spans carry `gen_ai.provider.name = snowflake.cortex`.
+
+**When to use it**
+
+- **Data residency or no outbound AI traffic.** With `--warehouse snowflake` as well, the SQL results, the SOP text and the model's replies never leave the Snowflake account, and there is no third-party API key to manage. This is the main reason to pick it.
+- **Governance you already have.** Access is a Snowflake grant (the role needs the `SNOWFLAKE.CORTEX_USER` database role), usage shows up in Snowflake's own account usage views, and cost lands on the Snowflake bill in credits.
+- **Not for** the local SQLite demo with no Snowflake account, for comparing against provider list prices (Cortex bills credits per token by model, so `make compare` shows its cost as n/a rather than guessing a conversion), or for a model your region doesn't host (check Cortex model availability or enable cross-region inference).
+
+Settings: `CORTEX_MODEL` (default `claude-sonnet-4-5`; any model name `AI_COMPLETE` accepts in your region) and `SNOWFLAKE_CORTEX_ROLE` (optional; overrides `SNOWFLAKE_ROLE` for the model connection, so the SQL role can stay `SELECT`-only). `make compare MODELS=mock,cortex:claude-sonnet-4-5` lists Cortex as skipped when `SNOWFLAKE_ACCOUNT`/`SNOWFLAKE_USER` aren't set.
+
+Status: tested only against a fake DB-API connection ([tests/test_cortex.py](tests/test_cortex.py)), including a full investigation whose every model call goes through the `AI_COMPLETE` statement. It has not yet been run against a live Snowflake account, so there are no Cortex accuracy, latency or cost numbers in this repo.
 
 ## Input guardrails
 
@@ -242,6 +264,7 @@ src/anomaly_investigator/
   input_guardrails.py  length, encoding, injection (direct + indirect) and topic checks
   output_guardrails.py  PII/secret redaction, groundedness and refusal-quality checks
   llm.py          LLM interface, Anthropic / OpenAI / Gemini adapters, deterministic mock
+  cortex.py       Snowflake Cortex AI_COMPLETE provider (optional, needs .[snowflake])
   telemetry.py    optional OpenTelemetry GenAI spans (no-op without the package)
   compare.py      model-comparison runner (accuracy, cost per run, p50/p95 latency)
   memory.py       case memory
@@ -258,7 +281,7 @@ evals/            golden cases, latest report, per-model baselines (evals/baseli
 ## Roadmap
 
 - LangGraph and Amazon Bedrock AgentCore adapters for the supervisor
-- Snowflake Cortex `AI_COMPLETE` as an LLM provider, so data never leaves the warehouse
+- A live Snowflake run of the Cortex provider through `make compare`, with results committed only from that run
 - Multi-metric incidents (e.g. revenue drop explained by a sign-up drop two days earlier)
 
 ## License

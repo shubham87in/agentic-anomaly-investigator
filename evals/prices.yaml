@@ -12,6 +12,8 @@
 # Units: US dollars per 1M tokens, standard (non-batch, non-cached) rates.
 # Keys must match the spec passed to `make compare` exactly (provider:model).
 # Gemini 2.5 Pro has a higher tier above 200k prompt tokens; prompts here are far smaller.
+# Snowflake Cortex (cortex:<model>) is billed in Snowflake credits per token, not USD per token, so it has
+# no entry here and `make compare` reports its cost as n/a instead of converting credits at a guessed rate.
 # Same entries and values as shubham87in/governed-text2sql-mcp evals/prices.yaml; keep the two in sync.
 
 models:
