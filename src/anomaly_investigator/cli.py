@@ -9,6 +9,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
+from . import telemetry
 from .compare import DEFAULT_MODELS, compare, write_report
 from .evals import baseline_from_report, baseline_path, compare_to_baseline, report_name, run_evals
 from .judge import CRITERIA, Judge, LLMJudge, RuleJudge, calibration_report_name, run_calibration
@@ -59,6 +60,13 @@ def main(argv: list[str] | None = None) -> int:
         help="mock (default), anthropic[:model], openai[:model] or gemini[:model]; env LLM",
     )
     p.add_argument("--warehouse", choices=["sqlite", "snowflake"], default="sqlite")
+    p.add_argument(
+        "--otel",
+        choices=["none", "console", "otlp", "tree"],
+        default=os.environ.get("INVESTIGATE_OTEL", "none"),
+        help="OpenTelemetry spans: console (JSON), otlp (OTEL_EXPORTER_OTLP_ENDPOINT), tree (compact, after the run). "
+        "Needs pip install '.[otel]'",
+    )
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("seed", help="(Re)create the local demo warehouse")
     ask = sub.add_parser("ask", help="Investigate an anomaly")
@@ -115,6 +123,16 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Seeded {seed(DB)}")
         return 0
 
+    spans = telemetry.configure(args.otel) if args.cmd in ("ask", "eval") else None
+    try:
+        return _run_with_investigator(args)
+    finally:
+        if spans is not None:
+            print("\nOpenTelemetry spans:")
+            print(telemetry.render_tree(spans.get_finished_spans()))
+
+
+def _run_with_investigator(args: argparse.Namespace) -> int:
     inv = Investigator(
         _llm(args.llm),
         _warehouse(args.warehouse),
@@ -184,7 +202,9 @@ def _eval(inv: Investigator, args: argparse.Namespace) -> int:
         f"-> {args.out / report_name(report['llm'])}"
     )
     code = 0
-    if report["accuracy"] < args.min_accuracy:
+    floor_ok = report["accuracy"] >= args.min_accuracy
+    telemetry.record_gate("eval_floor", report["accuracy"], args.min_accuracy, floor_ok)
+    if not floor_ok:
         print(f"FAIL: accuracy is below the {args.min_accuracy:.0%} floor")
         code = 1
     path = baseline_path(args.baselines, report["llm"])
@@ -199,6 +219,7 @@ def _eval(inv: Investigator, args: argparse.Namespace) -> int:
             print(f"No baseline at {path}; regression gate skipped (record one with --update-baseline).")
             return 1 if args.require_baseline else code
         problems = compare_to_baseline(report, json.loads(path.read_text()))
+        telemetry.record_gate("eval_baseline", report["accuracy"], None, not problems, "; ".join(problems))
         for p in problems:
             print(f"REGRESSION: {p}")
         if problems:

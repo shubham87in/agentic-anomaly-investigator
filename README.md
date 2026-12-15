@@ -167,6 +167,60 @@ A model whose API key isn't set is listed as `skipped (no key)` with no numbers;
 
 The committed comparison was run without any API keys, so only the mock has numbers: 35/35 correct, $0, 162 model calls. Its sub-millisecond latencies measure Python function calls, not a model. No real model has been compared yet.
 
+## Tracing (OpenTelemetry)
+
+Every investigation can be exported as OpenTelemetry spans that follow the [GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai). These conventions are still marked "Development", so names may change. The dependency is optional: without `opentelemetry-api` installed, `telemetry.py` is a no-op and imports nothing.
+
+| Span | Kind | What it is | Key attributes |
+|---|---|---|---|
+| `invoke_workflow anomaly_investigation` | INTERNAL | one investigation (the supervisor, not a model, drives the flow) | final status, root cause, count of failed guardrails |
+| `invoke_agent {clarifier,planner,sql_writer,summarizer}` | INTERNAL | an LLM-backed agent step | `gen_ai.agent.name` |
+| `chat {model}` | CLIENT | one model call | `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.usage.input_tokens` / `output_tokens`, `error.type` |
+| `execute_tool warehouse_query` | INTERNAL | running the SQL the model wrote | `gen_ai.tool.name`, `db.system.name`, row count |
+| `input_guard`, `output_guard`, `verifier`, ... | INTERNAL | code-only steps | one `guardrail.decision` event per check (stage, check, passed, action) |
+| `eval_gate` | INTERNAL | the publish gate, and the floor and baseline gates in `investigate eval` | accuracy, threshold, passed; status ERROR when the gate blocks |
+
+Prompts, SQL, rows and summaries are not put on spans, because they can carry data. Spans hold sizes, decisions and the same short notes that `--trace` prints.
+
+```bash
+pip install -e ".[otel]"
+investigate --otel tree ask "Why did sales look weird on 2026-10-14?"     # compact tree after the run
+investigate --otel console ask "..."                                       # every span as JSON
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 investigate --otel otlp ask "..."   # needs opentelemetry-exporter-otlp
+```
+
+The trace from that first command, run with the mock LLM. The mock reports no token usage, so the `gen_ai.usage.*` attributes only appear with a real provider:
+
+```text
+invoke_workflow anomaly_investigation  status=completed root_cause=[region=EMEA,payment_method=card]
+  input_guard  guardrails[length=pass encoding=pass injection=pass topic=pass]
+  invoke_agent clarifier
+    chat mock (CLIENT)  gen_ai.provider.name=mock llm.task=clarify
+  authorizer  step.detail=role=analyst
+  retriever
+  input_guard  step.detail=retrieved context guardrails[indirect_injection=pass]
+  verifier  step.detail=totals
+  invoke_agent planner
+    chat mock (CLIENT)  gen_ai.provider.name=mock llm.task=plan
+  invoke_agent sql_writer  step.detail=depth=0 dim=region
+    chat mock (CLIENT)  gen_ai.provider.name=mock llm.task=write_sql
+    execute_tool warehouse_query  gen_ai.tool.name=warehouse_query db.system.name=sqlite rows=4
+  invoke_agent sql_writer  step.detail=depth=0 dim=payment_method
+    chat mock (CLIENT)  gen_ai.provider.name=mock llm.task=write_sql
+    execute_tool warehouse_query  gen_ai.tool.name=warehouse_query db.system.name=sqlite rows=3
+  … 6 more sql_writer steps, same shape: channel, product at depth 0; payment_method, channel, product at depth 1; channel at depth 2 …
+  invoke_agent sql_writer  step.detail=depth=2 dim=product
+    chat mock (CLIENT)  gen_ai.provider.name=mock llm.task=write_sql
+    execute_tool warehouse_query  gen_ai.tool.name=warehouse_query db.system.name=sqlite rows=3
+  verifier  step.detail=independent recomputation
+  invoke_agent summarizer
+    chat mock (CLIENT)  gen_ai.provider.name=mock llm.task=summarize
+  output_guard  step.detail=summary guardrails[pii_secrets=pass groundedness=pass refusal_quality=pass]
+  eval_gate  eval_gate.accuracy=1 eval_gate.passed=True
+```
+
+Tests check the span tree, the parent links, the guardrail events, the eval-gate outcome, token usage and `error.type` with the SDK's in-memory exporter. They also check that nothing breaks when OpenTelemetry isn't installed.
+
 Why the guardrails and evals look like this, across all the portfolio repos, and what failed along the way: [docs/guardrails-and-evals.md](docs/guardrails-and-evals.md).
 
 ## Design decisions
@@ -188,6 +242,7 @@ src/anomaly_investigator/
   input_guardrails.py  length, encoding, injection (direct + indirect) and topic checks
   output_guardrails.py  PII/secret redaction, groundedness and refusal-quality checks
   llm.py          LLM interface, Anthropic / OpenAI / Gemini adapters, deterministic mock
+  telemetry.py    optional OpenTelemetry GenAI spans (no-op without the package)
   compare.py      model-comparison runner (accuracy, cost per run, p50/p95 latency)
   memory.py       case memory
   sops.py         runbook retrieval
@@ -204,7 +259,6 @@ evals/            golden cases, latest report, per-model baselines (evals/baseli
 
 - LangGraph and Amazon Bedrock AgentCore adapters for the supervisor
 - Snowflake Cortex `AI_COMPLETE` as an LLM provider, so data never leaves the warehouse
-- OpenTelemetry GenAI spans for every agent step
 - Multi-metric incidents (e.g. revenue drop explained by a sign-up drop two days earlier)
 
 ## License
