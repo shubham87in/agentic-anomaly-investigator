@@ -14,7 +14,8 @@ dependencies = ["pydantic>=2.6", "pyyaml>=6"]
 
 [project.optional-dependencies]
 snowflake = ["snowflake-connector-python>=3.10"]
-dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.10", "types-PyYAML"]
+otel = ["opentelemetry-api>=1.27", "opentelemetry-sdk>=1.27"]
+dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.10", "types-PyYAML", "opentelemetry-api>=1.27", "opentelemetry-sdk>=1.27"]
 
 [project.scripts]
 investigate = "anomaly_investigator.cli:main"
