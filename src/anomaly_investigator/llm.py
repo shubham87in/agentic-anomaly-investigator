@@ -10,8 +10,9 @@ token usage the provider reported for the last call in ``last_usage``, so the mo
 runner can price a run without provider-specific code. The HTTP call goes through
 ``transport``, which tests replace with a fake, so nothing here needs the network to be tested.
 
-A provider is chosen by a spec string: ``mock``, ``anthropic[:model]``, ``openai[:model]`` or
-``gemini[:model]`` (see ``make_llm``).
+A provider is chosen by a spec string: ``mock``, ``anthropic[:model]``, ``openai[:model]``,
+``gemini[:model]`` or ``cortex[:model]`` (see ``make_llm``). ``cortex`` is Snowflake Cortex
+``AI_COMPLETE`` over a warehouse connection instead of HTTP (see ``cortex.py``).
 """
 
 from __future__ import annotations
@@ -179,8 +180,8 @@ def parse_spec(spec: str) -> tuple[str, str | None]:
     """``"openai:gpt-5"`` -> ``("openai", "gpt-5")``; ``"anthropic"`` -> ``("anthropic", None)``."""
     provider, _, model = spec.strip().partition(":")
     provider = provider.lower()
-    if provider != "mock" and provider not in PROVIDERS:
-        raise ValueError(f"Unknown LLM provider {provider!r}; use mock, {', '.join(PROVIDERS)}")
+    if provider not in ("mock", "cortex") and provider not in PROVIDERS:
+        raise ValueError(f"Unknown LLM provider {provider!r}; use mock, {', '.join(PROVIDERS)} or cortex")
     return provider, model or None
 
 
@@ -189,15 +190,24 @@ def missing_key(spec: str) -> str | None:
     provider, _ = parse_spec(spec)
     if provider == "mock":
         return None
+    if provider == "cortex":
+        from .cortex import missing_env
+
+        return missing_env()
     cls = PROVIDERS[provider]
     return None if cls.find_key() else " or ".join(cls.key_envs)
 
 
 def make_llm(spec: str, transport: Transport | None = None) -> LLM:
-    """Build the LLM for a spec. A real provider without its API key raises ``RuntimeError``."""
+    """Build the LLM for a spec. A real provider without its API key (or, for ``cortex``, without
+    ``SNOWFLAKE_ACCOUNT``/``SNOWFLAKE_USER``) raises ``RuntimeError``."""
     provider, model = parse_spec(spec)
     if provider == "mock":
         return MockLLM()
+    if provider == "cortex":
+        from .cortex import CortexLLM  # local import: cortex.py imports this module
+
+        return CortexLLM(model)
     return PROVIDERS[provider](model, transport=transport)
 
 

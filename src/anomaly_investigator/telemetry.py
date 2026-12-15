@@ -37,7 +37,8 @@ except ImportError:  # pragma: no cover - exercised by forcing _otel = None in t
 NS = "anomaly_investigator"
 TRACER_NAME = "anomaly_investigator"
 LLM_AGENTS = {"clarifier", "planner", "sql_writer", "summarizer"}
-PROVIDER_NAMES = {"anthropic": "anthropic", "openai": "openai", "gemini": "gcp.gemini"}
+# Well-known gen_ai.provider.name values; Cortex has none in the conventions, so it gets a custom one.
+PROVIDER_NAMES = {"anthropic": "anthropic", "openai": "openai", "gemini": "gcp.gemini", "cortex": "snowflake.cortex"}
 
 
 def enabled() -> bool:
