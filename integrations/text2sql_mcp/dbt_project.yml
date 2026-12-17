@@ -1,0 +1,16 @@
+# Governance-only dbt project for governed-text2sql-mcp.
+#
+# The MCP server reads access, meta.ai_enabled and meta.pii from dbt YAML to decide what an AI
+# client may query. This project declares the investigator's three metric tables so the server can
+# govern the investigator's queries. It has no SQL: the tables are built by `investigate seed`
+# (SQLite) or already exist in Snowflake. In a real deployment these entries live in the dbt
+# project that builds the tables.
+name: anomaly_investigator
+version: "1.0.0"
+config-version: 2
+profile: anomaly_investigator
+
+models:
+  anomaly_investigator:
+    metrics:
+      +access: public

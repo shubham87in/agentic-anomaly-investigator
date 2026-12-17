@@ -1,0 +1,41 @@
+version: 2
+
+# The investigator's metric tables (src/anomaly_investigator/catalog.py), as governed-text2sql-mcp
+# sees them. Only public + ai_enabled models are queryable through run_sql.
+models:
+  - name: fct_orders_daily
+    description: Orders and booked revenue per day, region, product, payment method and channel.
+    config:
+      access: public
+      meta: {ai_enabled: true, owner: analytics-engineering, grain: "date, region, product, payment_method, channel"}
+    columns:
+      - {name: date, data_type: date, description: Order date.}
+      - {name: region, data_type: varchar, description: Billing region.}
+      - {name: product, data_type: varchar, description: Product line.}
+      - {name: payment_method, data_type: varchar, description: card, invoice or paypal.}
+      - {name: channel, data_type: varchar, description: web, sales or partner.}
+      - {name: orders, data_type: integer, description: Completed orders.}
+      - {name: revenue, data_type: double, description: Gross booked revenue in USD.}
+
+  - name: fct_signups_daily
+    description: New account sign-ups per day, region and acquisition source.
+    config:
+      access: public
+      meta: {ai_enabled: true, owner: growth-analytics, grain: "date, region, source"}
+    columns:
+      - {name: date, data_type: date, description: Sign-up date.}
+      - {name: region, data_type: varchar, description: Region.}
+      - {name: source, data_type: varchar, description: Acquisition source.}
+      - {name: signups, data_type: integer, description: New accounts.}
+
+  - name: fct_dau_daily
+    description: Daily active users per day, region, product and client version.
+    config:
+      access: public
+      meta: {ai_enabled: true, owner: product-analytics, grain: "date, region, product, client_version"}
+    columns:
+      - {name: date, data_type: date, description: Activity date.}
+      - {name: region, data_type: varchar, description: Region.}
+      - {name: product, data_type: varchar, description: Product.}
+      - {name: client_version, data_type: varchar, description: App client version.}
+      - {name: dau, data_type: integer, description: Daily active users.}
