@@ -1,4 +1,4 @@
-.PHONY: install seed demo eval eval-check eval-baseline judge-calibration compare test lint
+.PHONY: install seed demo eval eval-mcp eval-check eval-baseline judge-calibration compare test lint
 
 install:
 	pip install -e ".[dev]"
@@ -12,6 +12,11 @@ demo: seed
 # Run the golden cases; fails below the 90% floor. LLM=anthropic scores Claude instead of the mock.
 eval:
 	investigate eval
+
+# The golden cases with every query routed through governed-text2sql-mcp's run_sql guardrails, gated on
+# the same baseline. Needs: pip install -e ".[mcp]" and governed-text2sql-mcp (see README).
+eval-mcp:
+	investigate --warehouse mcp eval --check-baseline --require-baseline --out $(or $(OUT),data/eval-mcp)
 
 # The CI regression gate: also fails if any metric drops below evals/baselines/<model>.json.
 eval-check:

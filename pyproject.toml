@@ -15,6 +15,9 @@ dependencies = ["pydantic>=2.6", "pyyaml>=6"]
 [project.optional-dependencies]
 snowflake = ["snowflake-connector-python>=3.10"]
 otel = ["opentelemetry-api>=1.27", "opentelemetry-sdk>=1.27"]
+# Route queries through governed-text2sql-mcp. The server itself is installed separately:
+# pip install 'governed-text2sql-mcp @ git+https://github.com/shubham87in/governed-text2sql-mcp'
+mcp = ["mcp>=2.0"]
 dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.10", "types-PyYAML", "opentelemetry-api>=1.27", "opentelemetry-sdk>=1.27"]
 
 [project.scripts]

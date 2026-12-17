@@ -99,6 +99,46 @@ Settings: `CORTEX_MODEL` (default `claude-sonnet-4-5`; any model name `AI_COMPLE
 
 Status: tested only against a fake DB-API connection ([tests/test_cortex.py](tests/test_cortex.py)), including a full investigation whose every model call goes through the `AI_COMPLETE` statement. It has not yet been run against a live Snowflake account, so there are no Cortex accuracy, latency or cost numbers in this repo.
 
+## Governed data access through governed-text2sql-mcp
+
+The investigator can send every warehouse query through [governed-text2sql-mcp](https://github.com/shubham87in/governed-text2sql-mcp), the MCP server from the companion repo, so that server's guardrails apply to the agent's SQL as well. `--warehouse mcp` swaps the warehouse backend for [`MCPWarehouse`](src/anomaly_investigator/mcp_warehouse.py), which implements the same `query(sql)` interface by calling the server's `run_sql` tool over MCP. Nothing else in the investigator changes. The SQL the model wrote and the verifier's own queries go through the same path.
+
+```mermaid
+flowchart LR
+    W[SQL writer · LLM] --> G[Local SQL guard<br/>regex: SELECT-only, role tables, LIMIT]
+    V[Verifier · code] --> MW
+    G --> MW[MCPWarehouse<br/>MCP client]
+    MW -- run_sql over stdio / HTTP --> S[governed-text2sql-mcp]
+    S --> PG[Parser guard · sqlglot<br/>exposed models, functions, PII, row cap]
+    PG --> CG[Cost guard<br/>no cartesian joins, filter large tables]
+    CG --> DB[(Warehouse<br/>read-only)]
+    S --> A[(Audit log<br/>one line per call)]
+    PG & CG -- rejected: rule id + reason --> MW
+```
+
+```bash
+pip install -e ".[mcp]"
+pip install "governed-text2sql-mcp @ git+https://github.com/shubham87in/governed-text2sql-mcp"
+investigate --warehouse mcp ask "Why did sales look weird on 2026-10-14?" --trace
+make eval-mcp   # the golden cases with every query routed through the server, gated on the same baseline
+```
+
+By default the server is started as a stdio subprocess (`TEXT2SQL_MCP_COMMAND`, default `governed-text2sql-mcp`). Set `TEXT2SQL_MCP_URL` to use one already running over Streamable HTTP instead. The server learns which tables exist from dbt YAML. [`integrations/text2sql_mcp/`](integrations/text2sql_mcp) declares the investigator's three metric tables as `access: public` with `meta.ai_enabled: true` and no PII columns, and a test checks it against `catalog.py`. In a real deployment those entries live in the dbt project that builds the tables. The server writes its audit log to `data/audit.jsonl`.
+
+What the extra layer adds, from tests in this repo ([tests/test_mcp_warehouse.py](tests/test_mcp_warehouse.py)) against the real server in-process and over stdio:
+
+| SQL a compromised model writes | Local regex guard | governed-text2sql-mcp |
+|---|---|---|
+| Comma join of `fct_orders_daily` and `fct_signups_daily` (cartesian product) | passes | rejected, rule `cost_cartesian` |
+| `load_extension('/tmp/evil.so')` in the select list | passes | rejected, rule `function` |
+| `DROP TABLE`, `sqlite_master`, tables outside the role | rejected | rejected |
+
+A server rejection fails the investigation closed: status `failed`, with the server's rule id and reason in `reason`. It is not sent back to the model for repair, and the audit log shows that the query never ran.
+
+Results from running both paths on the 35 golden cases with the mock model (`investigate eval` vs `investigate --warehouse mcp eval`): both scored 100% (status 100%, root cause 100%), with identical per-case results. The MCP run made 177 `run_sql` calls, all logged in the server's audit log with none rejected, since the mock writes well-formed SQL. CI runs the routed eval against the same baseline on every PR (job `mcp-integration`).
+
+Limits: the server's own entry point serves a local SQLite file, so `--warehouse mcp` is the SQLite demo path. Pointing it at Snowflake needs a Snowflake backend in governed-text2sql-mcp, which it doesn't have yet. The server clamps results to 500 rows, which is far above what the drill-down queries return. With the server in front, `dialect` is the dialect of the warehouse behind the server (`TEXT2SQL_MCP_DIALECT`, default `sqlite`).
+
 ## Input guardrails
 
 `input_guardrails.py` screens everything that goes into the agents before a model sees it. Each check is a switch on `Settings(input_guardrails=InputGuardrailConfig(...))`, and every decision (pass, fail or disabled) lands on `result.guardrails` and as an `input_guard` step in the trace.
@@ -270,6 +310,8 @@ src/anomaly_investigator/
   memory.py       case memory
   sops.py         runbook retrieval
   warehouse.py    synthetic Nimbus data (SQLite) + Snowflake backend
+  mcp_warehouse.py  optional backend that routes queries through governed-text2sql-mcp (needs .[mcp])
+integrations/text2sql_mcp/  dbt YAML that exposes the metric tables to governed-text2sql-mcp
   evals.py        golden-case scoring, report, baseline comparison
   judge.py        LLM-as-judge for summaries (rubric, rule-based judge, calibration)
 sops/             human-written runbooks the agents follow

@@ -20,6 +20,27 @@ jobs:
       - run: make lint
       - run: make test
 
+  mcp-integration:
+    # Routes the investigator's queries through governed-text2sql-mcp (the companion repo's MCP server):
+    # integration tests against the real server (in-process and over stdio), then the golden cases with
+    # every query sent through run_sql, gated on the same baseline as the direct path.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev,mcp]"
+      - run: pip install "governed-text2sql-mcp @ git+https://github.com/shubham87in/governed-text2sql-mcp@823ebb6adf9191b1387edfb25d330f1ed7704bf7"
+      - name: MCP integration tests (must not be skipped)
+        run: |
+          pytest tests/test_mcp_warehouse.py -v -rs | tee "$RUNNER_TEMP/mcp-tests.txt"
+          ! grep -q SKIPPED "$RUNNER_TEMP/mcp-tests.txt"
+      - name: Golden cases through governed-text2sql-mcp (vs evals/baselines/mock.json)
+        run: |
+          make eval-mcp OUT="$RUNNER_TEMP/eval-mcp"
+          echo "run_sql calls audited: $(wc -l < data/audit.jsonl)" >> "$GITHUB_STEP_SUMMARY"
+
   eval-regression:
     # Runs the golden cases with the deterministic mock LLM and fails if accuracy is below the
     # 90% floor or if any metric (overall, status, root cause, per tag) or any previously passing
