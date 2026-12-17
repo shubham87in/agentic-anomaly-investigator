@@ -48,6 +48,11 @@ def _warehouse(name: str) -> Warehouse:
         return SnowflakeWarehouse()
     if not DB.exists():
         seed(DB)
+    if name == "mcp":
+        # Every query goes through governed-text2sql-mcp's run_sql guardrails (see mcp_warehouse.py).
+        from .mcp_warehouse import connect
+
+        return connect(DB)
     return SQLiteWarehouse(DB)
 
 
@@ -60,7 +65,12 @@ def main(argv: list[str] | None = None) -> int:
         help="mock (default), anthropic[:model], openai[:model], gemini[:model] or cortex[:model] "
         "(Snowflake Cortex AI_COMPLETE); env LLM",
     )
-    p.add_argument("--warehouse", choices=["sqlite", "snowflake"], default="sqlite")
+    p.add_argument(
+        "--warehouse",
+        choices=["sqlite", "snowflake", "mcp"],
+        default=os.environ.get("WAREHOUSE", "sqlite"),
+        help="mcp: send every query through governed-text2sql-mcp's run_sql tool (pip install '.[mcp]'); env WAREHOUSE",
+    )
     p.add_argument(
         "--otel",
         choices=["none", "console", "otlp", "tree"],
@@ -134,12 +144,16 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _run_with_investigator(args: argparse.Namespace) -> int:
-    inv = Investigator(
-        _llm(args.llm),
-        _warehouse(args.warehouse),
-        load_sops(Path("sops")),
-        memory=CaseMemory(Path("data/case_memory.db")),
-    )
+    wh = _warehouse(args.warehouse)
+    try:
+        return _investigate(args, wh)
+    finally:
+        if hasattr(wh, "close"):
+            wh.close()
+
+
+def _investigate(args: argparse.Namespace, wh: Warehouse) -> int:
+    inv = Investigator(_llm(args.llm), wh, load_sops(Path("sops")), memory=CaseMemory(Path("data/case_memory.db")))
     if args.cmd == "eval":
         return _eval(inv, args)
 
@@ -186,7 +200,11 @@ def _compare(args: argparse.Namespace) -> int:
         # In-memory case memory and no publish gate, exactly as in ``make eval``.
         return Investigator(llm, wh, sops, memory=CaseMemory())
 
-    report = compare(args.models.split(","), factory, args.cases, args.prices)
+    try:
+        report = compare(args.models.split(","), factory, args.cases, args.prices)
+    finally:
+        if hasattr(wh, "close"):
+            wh.close()
     path = write_report(report, args.out)
     for m in report["models"]:
         summary = f"accuracy {m['accuracy']:.0%}" if m["status"] == "run" else f"{m['status']}: {m['reason']}"
