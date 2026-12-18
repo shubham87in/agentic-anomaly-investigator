@@ -1,5 +1,7 @@
 # Agentic Anomaly Investigator
 
+[![ci](https://github.com/shubham87in/agentic-anomaly-investigator/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/shubham87in/agentic-anomaly-investigator/actions/workflows/ci.yml)
+
 **A multi-agent system that explains *why* a business metric moved, and refuses to answer when it can't prove it.**
 
 An analyst asks *"Why did sales look weird on 2026-10-14?"*. A supervisor agent clarifies the question, checks permissions, pulls the right runbook (SOP) and similar past cases, plans a drill-down, has a SQL agent write queries that pass through a guardrail, and then has **code** (not the model) recompute every number twice before a summary is published.
